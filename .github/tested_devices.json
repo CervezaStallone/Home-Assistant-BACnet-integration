@@ -1103,6 +1103,20 @@
   },
   {
     "vendor": "Reliable Controls Corporation",
+    "model": "MACH-ProWebCom",
+    "firmware": "7.80",
+    "version": "1.0.56",
+    "connection": "Same subnet",
+    "works": [
+      "Reading values",
+      "COV (live updates)"
+    ],
+    "notes": "",
+    "issue": null,
+    "source": "telemetry"
+  },
+  {
+    "vendor": "Reliable Controls Corporation",
     "model": "MACH-ProWebSys",
     "firmware": "8.30|01,10",
     "version": "1.0.56",
@@ -1703,6 +1717,20 @@
     "connection": "Same subnet",
     "works": [
       "Reading values"
+    ],
+    "notes": "",
+    "issue": null,
+    "source": "telemetry"
+  },
+  {
+    "vendor": "Trend Control Systems Ltd",
+    "model": "IQ3xcite",
+    "firmware": "IQ3xcite96 Iss3.07 Apr 25 2014",
+    "version": "1.0.56",
+    "connection": "Same subnet",
+    "works": [
+      "Reading values",
+      "COV (live updates)"
     ],
     "notes": "",
     "issue": null,
