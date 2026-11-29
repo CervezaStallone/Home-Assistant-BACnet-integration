@@ -77,7 +77,7 @@ Search and filter this list on [brdc.nl](https://www.brdc.nl/en/home-assistant-b
 | OJ Electronics A/S | OJ-Air2 | 1.2 |
 | Philips Dynalite | PDDEG-S | 1.46.23156 |
 | Reliable Controls Corporation | MACH-ProSys | 8.31.501,1001,07 |
-| Reliable Controls Corporation | MACH-ProWebCom | 8.31.4 |
+| Reliable Controls Corporation | MACH-ProWebCom | 7.80<br>8.31.4 |
 | Reliable Controls Corporation | MACH-ProWebSys | 8.3001,10 |
 | Reliable Controls Corporation | MACH-ProZone MPZ-88 | 8.05.4 |
 | RESOL - Elektronische Regelungen GmbH | RESOL DL3 | 0.5.8 |
@@ -114,6 +114,7 @@ Search and filter this list on [brdc.nl](https://www.brdc.nl/en/home-assistant-b
 | Signify | Interact BACnet gateway | N/A |
 | The Watt Stopper, Inc. | LMCP48 | 07.62 |
 | Trane | Tracer Summit Enhanced BCU BMTX, M2 | 17.073 |
+| Trend Control Systems Ltd | IQ3xcite | IQ3xcite96 Iss3.07 Apr 25 2014 |
 | Trend Control Systems Ltd | IQ422 | IQ422-0 Iss4.37 Oct 24 2025<br>IQ422-12 Iss4.38 Dec 12 2025 |
 | Trend Control Systems Ltd | IQ4E | IQ4E16 Iss4.36 Oct 18 2024<br>IQ4E96 Iss3.45 Aug 29 2017<br>IQ4E96 Iss4.36 Oct 18 2024 |
 | Tridium | Niagara JACE | N/A |
