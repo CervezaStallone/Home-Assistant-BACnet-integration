@@ -85,6 +85,7 @@ Search and filter this list on [brdc.nl](https://www.brdc.nl/en/home-assistant-b
 | SAUTER | EY-AS525F001 | V3.1.2b802<br>V3.1.4b861<br>V3.1.6b1058 |
 | SAUTER | EY-RC504F001 | V3.2.0b964 |
 | SAUTER | EY6AS80F021 | V4.0.0b7006 |
+| Schneider Electric | AS | Server 3.0.1.104 |
 | Schneider Electric | RP-C-16A-F-230V | 3.03.01.02101 |
 | Schneider Electric | SmartStruxure | 2.20.1.4<br>2.22.1.7 |
 | Schneider Electric | spaceLYnk | 0.6.0 |
