@@ -43,6 +43,7 @@ Search and filter this list on [brdc.nl](https://www.brdc.nl/en/home-assistant-b
 | Distech Controls | ECY-S1000-BI | 1.22.23149.1 |
 | Distech Controls | ECY-TU203 Rev 1.0A | 1.19.23041.871<br>1.22.22026.1 |
 | Distech Controls | ECY-VAV Gen 1 NON BI | 1.19.26161 |
+| Distech Controls, Inc. | ECY-APEX Rev 1.0A | 1.22.22026.1 |
 | Eco-Adapt | Power-Elec-6 ng | 0.7.1 |
 | Exhausto A/S | ABC 1.0 | FW1.0 |
 | Fell Technology AS | Abra Linkbox+ | 1.3.4 |
@@ -68,6 +69,7 @@ Search and filter this list on [brdc.nl](https://www.brdc.nl/en/home-assistant-b
 | LOYTEC electronics GmbH | LINX-210 | 6.0 |
 | LOYTEC electronics GmbH | LIOB-588 | 7.6 |
 | Lutron Electronics Co., Inc. | Premium Vive Hub | 1.07 |
+| Maico Elektroapparate-Fabrik GmbH | MaicoKWL BACnet | 0.5.9 |
 | MBS GmbH, Krefeld | UGW | 1.22.1.1 |
 | Mercato | Climate MCP46D | 2.15 |
 | Mercato | MEI ULTRA | 2.31 BACnet |
@@ -75,6 +77,7 @@ Search and filter this list on [brdc.nl](https://www.brdc.nl/en/home-assistant-b
 | Microtrol Ltd | Black Pear 2 | 0.8.6 |
 | Network Thermostat | J5-IP | 16.17 |
 | OJ Electronics A/S | OJ-Air2 | 1.2 |
+| Oventrop | X80 | 1.4.2 |
 | Philips Dynalite | PDDEG-S | 1.46.23156 |
 | Reliable Controls Corporation | MACH-ProSys | 8.31.501,1001,07 |
 | Reliable Controls Corporation | MACH-ProWebCom | 7.80<br>8.31.4 |

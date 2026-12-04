@@ -516,6 +516,20 @@
     "issue": 83
   },
   {
+    "vendor": "Distech Controls, Inc.",
+    "model": "ECY-APEX Rev 1.0A",
+    "firmware": "1.22.22026.1",
+    "version": "1.0.56",
+    "connection": "Same subnet",
+    "works": [
+      "Reading values",
+      "COV (live updates)"
+    ],
+    "notes": "",
+    "issue": null,
+    "source": "telemetry"
+  },
+  {
     "vendor": "Eco-Adapt",
     "model": "Power-Elec-6 ng",
     "firmware": "0.7.1",
@@ -965,6 +979,20 @@
     "source": "telemetry"
   },
   {
+    "vendor": "Maico Elektroapparate-Fabrik GmbH",
+    "model": "MaicoKWL BACnet",
+    "firmware": "0.5.9",
+    "version": "1.0.56",
+    "connection": "Same subnet",
+    "works": [
+      "Reading values",
+      "COV (live updates)"
+    ],
+    "notes": "",
+    "issue": null,
+    "source": "telemetry"
+  },
+  {
     "vendor": "MBS GmbH, Krefeld",
     "model": "UGW",
     "firmware": "1.22.1.1",
@@ -1054,6 +1082,20 @@
     "connection": "Same subnet",
     "works": [
       "Reading values"
+    ],
+    "notes": "",
+    "issue": null,
+    "source": "telemetry"
+  },
+  {
+    "vendor": "Oventrop",
+    "model": "X80",
+    "firmware": "1.4.2",
+    "version": "1.0.56",
+    "connection": "Same subnet",
+    "works": [
+      "Reading values",
+      "COV (live updates)"
     ],
     "notes": "",
     "issue": null,
