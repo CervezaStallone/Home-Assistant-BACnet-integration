@@ -220,6 +220,20 @@
     "source": "telemetry"
   },
   {
+    "vendor": "Carlo Gavazzi Controls SPA",
+    "model": "UWP40RSEXXXSE",
+    "firmware": "Rev 1.3.0",
+    "version": "1.0.56",
+    "connection": "Same subnet",
+    "works": [
+      "Reading values",
+      "COV (live updates)"
+    ],
+    "notes": "",
+    "issue": null,
+    "source": "telemetry"
+  },
+  {
     "vendor": "Condair Group AG",
     "model": "OMEGA PRO",
     "firmware": "v1.02.00",
