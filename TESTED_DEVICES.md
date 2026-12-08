@@ -108,6 +108,7 @@ Search and filter this list on [brdc.nl](https://www.brdc.nl/en/home-assistant-b
 | Siemens Building Technologies | PXC3.E75A-1 | v01.21 |
 | Siemens Building Technologies | PXC4.E16 | 02.22.233.30 |
 | Siemens Building Technologies | PXC4.E16-2 | 02.22.233.30<br>02.23.273.19 |
+| Siemens Building Technologies | PXC4.E16S | 02.23.273.22 |
 | Siemens Building Technologies | PXC5.E24 | 02.23.273.19 |
 | Siemens Building Technologies | PXC50-E.D / HWV3.00 | FWV6.30.026 / SBC15.01 / FLI06.30 / BBI13.06 / LWI01.10 / PM |
 | Siemens Building Technologies | PXC64-U + PXA30-W2 / HWV2.00 | FWV6.00.314 / SBC11.01 / FLI06.00 / BBI13.06 / PMC01.30 |
