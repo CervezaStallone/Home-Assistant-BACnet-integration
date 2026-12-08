@@ -871,6 +871,20 @@
     "source": "telemetry"
   },
   {
+    "vendor": "Kieback&Peter GmbH&Co KG",
+    "model": "BMR410",
+    "firmware": "1.2",
+    "version": "1.0.56",
+    "connection": "Other subnet via BBMD",
+    "works": [
+      "Reading values",
+      "COV (live updates)"
+    ],
+    "notes": "",
+    "issue": null,
+    "source": "telemetry"
+  },
+  {
     "vendor": "KNXlogic",
     "model": "ComfoWay V3",
     "firmware": "0.6.0",
