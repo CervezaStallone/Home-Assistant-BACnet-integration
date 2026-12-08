@@ -62,6 +62,7 @@ Search and filter this list on [brdc.nl](https://www.brdc.nl/en/home-assistant-b
 | Johnson Controls | M4-SNE10501-0 | 14.1.0.1788 |
 | Kieback&Peter | DDC4000 | B1.12#3<br>B1.15#0<br>B1.16#0<br>B1.18#0<br>B1.20#0<br>N/A |
 | Kieback&Peter | DDC420 | 1.2<br>N/A |
+| Kieback&Peter GmbH&Co KG | BMR410 | 1.2 |
 | KNXlogic | ComfoWay V3 | 0.6.0 |
 | Komfovent | C5 | 2.780<br>2.790 |
 | Komfovent | C6 | 2 |
