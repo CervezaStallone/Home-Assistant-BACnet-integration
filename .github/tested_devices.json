@@ -1396,6 +1396,34 @@
   },
   {
     "vendor": "Siemens Building Technologies",
+    "model": "Climatix C400",
+    "firmware": "11.56",
+    "version": "1.0.56",
+    "connection": "Same subnet",
+    "works": [
+      "Reading values",
+      "COV (live updates)"
+    ],
+    "notes": "",
+    "issue": null,
+    "source": "telemetry"
+  },
+  {
+    "vendor": "Siemens Building Technologies",
+    "model": "Climatix C600",
+    "firmware": "11.52",
+    "version": "1.0.56",
+    "connection": "Same subnet",
+    "works": [
+      "Reading values",
+      "COV (live updates)"
+    ],
+    "notes": "",
+    "issue": null,
+    "source": "telemetry"
+  },
+  {
+    "vendor": "Siemens Building Technologies",
     "model": "Climatix POL908",
     "firmware": "11.48",
     "version": "1.0.55",
