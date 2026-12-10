@@ -60,6 +60,7 @@ Search and filter this list on [brdc.nl](https://www.brdc.nl/en/home-assistant-b
 | iSMA CONTROLLI S.p.A. | RAC18-IP | 1.10.0.10315 |
 | JCI | MS-NAE3511-1 | 2.2.0.5100 |
 | Johnson Controls | M4-SNE10501-0 | 14.1.0.1788 |
+| Johnson Controls | MS-NAE3510-1 | 6.1.0.3200 |
 | Kieback&Peter | DDC4000 | B1.12#3<br>B1.15#0<br>B1.16#0<br>B1.18#0<br>B1.20#0<br>N/A |
 | Kieback&Peter | DDC420 | 1.2<br>N/A |
 | Kieback&Peter GmbH&Co KG | BMR410 | 1.2 |
@@ -109,7 +110,7 @@ Search and filter this list on [brdc.nl](https://www.brdc.nl/en/home-assistant-b
 | Siemens Building Technologies | PXC200-E.D | V6.00.338 |
 | Siemens Building Technologies | PXC3.E75A-1 | v01.21 |
 | Siemens Building Technologies | PXC4.E16 | 02.22.233.30 |
-| Siemens Building Technologies | PXC4.E16-2 | 02.22.233.30<br>02.23.273.19 |
+| Siemens Building Technologies | PXC4.E16-2 | 02.22.233.24<br>02.22.233.30<br>02.23.273.19 |
 | Siemens Building Technologies | PXC4.E16S | 02.23.273.22 |
 | Siemens Building Technologies | PXC5.E24 | 02.23.273.19 |
 | Siemens Building Technologies | PXC50-E.D / HWV3.00 | FWV6.30.026 / SBC15.01 / FLI06.30 / BBI13.06 / LWI01.10 / PM |
