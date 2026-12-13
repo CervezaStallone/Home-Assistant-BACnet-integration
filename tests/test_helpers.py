@@ -56,6 +56,13 @@ class TestMaskAddress:
     def test_an_address_inside_a_message_is_masked(self):
         assert mask_address("no route to 10.20.30.40") == "no route to 10.x.x.40"
 
+    def test_an_address_that_ends_a_sentence_is_masked(self):
+        """A period after the address is punctuation, not a fifth part."""
+        assert mask_address("no route to 10.20.30.40.") == "no route to 10.x.x.40."
+        assert mask_address("10.20.30.40, then 10.20.30.41.") == (
+            "10.x.x.40, then 10.x.x.41."
+        )
+
     def test_a_version_number_is_not_an_address(self):
         assert mask_address("firmware 1.2.3") == "firmware 1.2.3"
         assert mask_address("1.2.3.4.5") == "1.2.3.4.5"

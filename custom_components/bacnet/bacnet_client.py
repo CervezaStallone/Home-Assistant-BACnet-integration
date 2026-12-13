@@ -1339,9 +1339,9 @@ class BACnetClient:
 
         addr = Address(device_address)
         _LOGGER.debug(
-            "read_device_info: address=%s (parsed=%r), known_id=%s, app=%s",
+            "read_device_info: address=%s (parsed=%s), known_id=%s, app=%s",
             _mask_address(device_address),
-            addr,
+            _mask_address(repr(addr)),
             known_device_id,
             type(self._app).__name__,
         )
@@ -2805,7 +2805,10 @@ class BACnetClient:
 
         try:
             _LOGGER.debug(
-                "Subscribing to COV for %s:%d at %s", type_str, instance, device_address
+                "Subscribing to COV for %s:%d at %s",
+                type_str,
+                instance,
+                _mask_address(device_address),
             )
 
             task = asyncio.create_task(
