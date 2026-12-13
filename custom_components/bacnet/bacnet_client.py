@@ -575,7 +575,9 @@ def _calendar_entry_to_json(entry: CalendarEntry) -> dict[str, Any]:
         return {"date": _date_to_json(entry.date)}
     if entry.dateRange is not None:
         return {"date_range": _date_range_to_json(entry.dateRange)}
-    month, week, weekday = bytes(entry.weekNDay)
+    # BACpypes3 spells this choice "weeknday" (CalendarEntry._elements);
+    # entry.weekNDay raises AttributeError, which crashed the whole read.
+    month, week, weekday = bytes(entry.weeknday)
     return {
         "week_n_day": {
             "month": _wild(month),
@@ -592,7 +594,7 @@ def _calendar_entry_from_json(data: Any) -> CalendarEntry:
         return CalendarEntry(dateRange=_date_range_from_json(data["date_range"]))
     wnd = data["week_n_day"]
     return CalendarEntry(
-        weekNDay=WeekNDay(
+        weeknday=WeekNDay(
             bytes(
                 _unwild(wnd.get(key)) for key in ("month", "week_of_month", "weekday")
             )
