@@ -111,3 +111,43 @@ def test_every_property_name_the_integration_reads_exists_in_bacpypes3():
         except ValueError:
             unknown.append(name)
     assert unknown == []
+
+
+class TestTrendLogOnlyDeviceIsNotUnreachable:
+    """A Trend Log has no presentValue, so for a selection of Trend Logs only
+    the main poll is empty whatever the device does. That counted as a failed
+    poll: entities unavailable, UpdateFailed from the third poll, "device
+    unreachable" and a reconnect of the shared client — and _poll_extra_
+    properties, the only place recordCount is read, never ran."""
+
+    def _coord(self, answer):
+        import asyncio
+        from unittest.mock import AsyncMock
+
+        from tests.test_coordinator import _make_coordinator
+
+        coord = _make_coordinator(objects=[{"object_type": 20, "instance": 4}])
+        coord._setup_subscriptions = AsyncMock()
+        coord._refresh_alarms = AsyncMock()
+        coord._start_resubscribe = lambda: None
+
+        async def _poll(device_address, objects, property_names, device_id=None, **kw):
+            if property_names == ["presentValue", "statusFlags"]:
+                return {}  # nothing with a presentValue to read
+            return answer
+
+        coord.client.poll_objects = AsyncMock(side_effect=_poll)
+        self.run = lambda: asyncio.run(coord._async_update_data())
+        return coord
+
+    def test_a_device_that_answers_is_reachable(self):
+        coord = self._coord({"20:4": {"recordCount": 1440, "enable": True}})
+        data = self.run()
+        assert data["20:4"]["recordCount"] == 1440
+        assert coord._consecutive_failures == 0
+        assert coord.last_successful_poll is not None
+
+    def test_a_device_that_does_not_answer_still_counts_as_failed(self):
+        coord = self._coord({"20:4": {"recordCount": None, "enable": None}})
+        self.run()
+        assert coord._consecutive_failures == 1
