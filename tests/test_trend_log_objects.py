@@ -151,3 +151,12 @@ class TestTrendLogOnlyDeviceIsNotUnreachable:
         coord = self._coord({"20:4": {"recordCount": None, "enable": None}})
         self.run()
         assert coord._consecutive_failures == 1
+
+    def test_a_timed_out_poll_keeps_the_last_values(self):
+        """The extra poll now also runs when the device may be silent; a
+        timeout there must not write None over what was read before."""
+        coord = self._coord({"20:4": {"recordCount": None, "enable": None}})
+        coord.data = {"20:4": {"recordCount": 1440, "enable": True}}
+        data = self.run()
+        assert data["20:4"] == {"recordCount": 1440, "enable": True}
+        assert coord._consecutive_failures == 1

@@ -491,9 +491,14 @@ class BACnetCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 _LOGGER.debug("Extra property poll failed: %s", exc)
                 continue
             for obj_key, values in polled.items():
+                # A timeout comes back as None per property, not as an error.
+                # An object that returned nothing at all was not read: merging
+                # it would blank its last good values, which the main poll
+                # avoids for the same reason.
+                if all(value is None for value in values.values()):
+                    continue
                 data[obj_key] = {**data.get(obj_key, {}), **values}
-                if any(value is not None for value in values.values()):
-                    answered = True
+                answered = True
         return answered
 
     @property
