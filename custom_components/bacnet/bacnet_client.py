@@ -2842,7 +2842,7 @@ class BACnetClient:
                     "COV subscription timed out for %s:%d at %s. Falling back to polling.",
                     type_str,
                     instance,
-                    device_address,
+                    _mask_address(device_address),
                 )
                 if not task.done():
                     task.cancel()
@@ -2851,7 +2851,7 @@ class BACnetClient:
                     except (asyncio.CancelledError, Exception):
                         _LOGGER.debug(
                             "Error awaiting cancelled COV task for %s",
-                            sub_key,
+                            _mask_address(sub_key),
                             exc_info=True,
                         )
                 self._cov_tasks.pop(sub_key, None)
@@ -2864,7 +2864,7 @@ class BACnetClient:
                     "COV subscription rejected for %s:%d at %s. Falling back to polling.",
                     type_str,
                     instance,
-                    device_address,
+                    _mask_address(device_address),
                 )
                 self._cov_tasks.pop(sub_key, None)
                 self._cov_stop_events.pop(sub_key, None)
@@ -2878,7 +2878,7 @@ class BACnetClient:
                 "COV subscription failed for %s:%d at %s: %s. Falling back to polling.",
                 type_str,
                 instance,
-                device_address,
+                _mask_address(device_address),
                 exc,
             )
             self._cov_tasks.pop(sub_key, None)
@@ -2957,20 +2957,24 @@ class BACnetClient:
                             changes[extra_key] = self._coerce_value(extra_val)
                     except TimeoutError:
                         pass
-                    _LOGGER.debug("COV notification %s: %s", sub_key, changes)
+                    _LOGGER.debug(
+                        "COV notification %s: %s", _mask_address(sub_key), changes
+                    )
                     try:
                         callback(obj_key, changes)
                     except Exception:
-                        _LOGGER.exception("Error in COV callback for %s", sub_key)
+                        _LOGGER.exception(
+                            "Error in COV callback for %s", _mask_address(sub_key)
+                        )
         except asyncio.CancelledError:
-            _LOGGER.debug("COV task cancelled for %s", sub_key)
+            _LOGGER.debug("COV task cancelled for %s", _mask_address(sub_key))
         except _CovRenewalFailed as exc:
             self._cov_tasks.pop(sub_key, None)
             self._cov_stop_events.pop(sub_key, None)
             _LOGGER.info(
                 "COV renewal failed for %s (%s); it is subscribed again after "
                 "the next successful poll",
-                sub_key,
+                _mask_address(sub_key),
                 exc,
             )
         except (ErrorRejectAbortNack, Exception) as exc:
@@ -2991,12 +2995,14 @@ class BACnetClient:
             if any(r in exc_str for r in _KNOWN_COV_REJECTIONS):
                 _LOGGER.debug(
                     "COV not supported by device for %s (falling back to polling): %s",
-                    sub_key,
+                    _mask_address(sub_key),
                     exc,
                 )
             else:
                 _LOGGER.warning(
-                    "COV task ended unexpectedly for %s", sub_key, exc_info=True
+                    "COV task ended unexpectedly for %s",
+                    _mask_address(sub_key),
+                    exc_info=True,
                 )
         finally:
             if renewal_failed is not None:
@@ -3032,7 +3038,7 @@ class BACnetClient:
                 await task
             except asyncio.CancelledError:
                 pass
-        _LOGGER.debug("COV unsubscribed: %s", sub_key)
+        _LOGGER.debug("COV unsubscribed: %s", _mask_address(sub_key))
 
     @staticmethod
     async def _get_value_or_stop(
@@ -3205,7 +3211,7 @@ class BACnetClient:
                     property_name,
                     type_str,
                     instance,
-                    device_address,
+                    _mask_address(device_address),
                 )
                 if not task.done():
                     task.cancel()
@@ -3214,7 +3220,7 @@ class BACnetClient:
                     except (asyncio.CancelledError, Exception):
                         _LOGGER.debug(
                             "Error awaiting cancelled COV task for %s",
-                            sub_key,
+                            _mask_address(sub_key),
                             exc_info=True,
                         )
                 self._cov_property_tasks.pop(sub_key, None)
@@ -3228,7 +3234,7 @@ class BACnetClient:
                     property_name,
                     type_str,
                     instance,
-                    device_address,
+                    _mask_address(device_address),
                 )
                 self._cov_property_tasks.pop(sub_key, None)
                 self._cov_property_stop_events.pop(sub_key, None)
@@ -3248,7 +3254,7 @@ class BACnetClient:
                 property_name,
                 type_str,
                 instance,
-                device_address,
+                _mask_address(device_address),
                 exc,
             )
             self._cov_property_tasks.pop(sub_key, None)
@@ -3286,23 +3292,27 @@ class BACnetClient:
                     prop_id, value = result
                     coerced = self._coerce_cov_property_value(property_name, value)
                     _LOGGER.debug(
-                        "COV-Property notification %s: %s=%r", sub_key, prop_id, coerced
+                        "COV-Property notification %s: %s=%r",
+                        _mask_address(sub_key),
+                        prop_id,
+                        coerced,
                     )
                     try:
                         callback(obj_key, property_name, coerced)
                     except Exception:
                         _LOGGER.exception(
-                            "Error in COV-Property callback for %s", sub_key
+                            "Error in COV-Property callback for %s",
+                            _mask_address(sub_key),
                         )
         except asyncio.CancelledError:
-            _LOGGER.debug("COV-Property task cancelled for %s", sub_key)
+            _LOGGER.debug("COV-Property task cancelled for %s", _mask_address(sub_key))
         except _CovRenewalFailed as exc:
             self._cov_property_tasks.pop(sub_key, None)
             self._cov_property_stop_events.pop(sub_key, None)
             _LOGGER.info(
                 "COV-Property renewal failed for %s (%s); it is subscribed "
                 "again after the next successful poll",
-                sub_key,
+                _mask_address(sub_key),
                 exc,
             )
         except (ErrorRejectAbortNack, Exception) as exc:  # noqa: BLE001
@@ -3313,7 +3323,7 @@ class BACnetClient:
             _LOGGER.debug(
                 "COV-Property not supported by device for %s (falling back to "
                 "ReadProperty refresh): %s",
-                sub_key,
+                _mask_address(sub_key),
                 exc,
             )
         finally:
@@ -3345,7 +3355,7 @@ class BACnetClient:
                 await task
             except asyncio.CancelledError:
                 pass
-        _LOGGER.debug("COV-Property unsubscribed: %s", sub_key)
+        _LOGGER.debug("COV-Property unsubscribed: %s", _mask_address(sub_key))
 
     async def unsubscribe_all_cov_property(self) -> None:
         """Cancel all COV-Property subscriptions."""

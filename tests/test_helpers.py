@@ -43,6 +43,26 @@ class TestMaskAddress:
     def test_port_variants(self):
         assert mask_address("192.168.0.50:1234") == "192.x.x.50:1234"
 
+    def test_a_routed_address_is_masked(self):
+        """network:address is not four dot-separated parts, so it used to be
+        logged in full."""
+        assert mask_address("5:192.168.1.10") == "5:192.x.x.10"
+        assert mask_address("5:192.168.1.10:47808") == "5:192.x.x.10:47808"
+
+    def test_an_address_with_a_prefix_length_is_masked(self):
+        assert mask_address("192.168.1.10/24") == "192.x.x.10/24"
+        assert mask_address("192.168.1.10/24:47808") == "192.x.x.10/24:47808"
+
+    def test_an_address_inside_a_message_is_masked(self):
+        assert mask_address("no route to 10.20.30.40") == "no route to 10.x.x.40"
+
+    def test_a_version_number_is_not_an_address(self):
+        assert mask_address("firmware 1.2.3") == "firmware 1.2.3"
+        assert mask_address("1.2.3.4.5") == "1.2.3.4.5"
+
+    def test_none(self):
+        assert mask_address(None) == "<none>"
+
 
 class TestSelectObjectsByKey:
     """Object selection filtering shared by config_flow and options_flow (#30)."""

@@ -138,23 +138,28 @@ def port_device_instance(
     return True, min(stored)
 
 
+# Not followed by a digit or by ".digit": 1.2.3.4.5 is not an address, but an
+# address that ends a sentence ("no route to 10.20.30.40.") is.
+_IPV4 = re.compile(r"(?<![\d.])(\d{1,3})\.\d{1,3}\.\d{1,3}\.(\d{1,3})(?!\d|\.\d)")
+
+
 def mask_address(addr: str | object) -> str:
     """Partially mask a network address for safe logging.
 
     Replaces the middle octets of an IPv4 address with 'x' to avoid
     logging full network addresses while retaining enough detail for
     debugging (first and last octet plus port).
+
+    The address is masked wherever it stands in the string: a routed address
+    ("5:192.168.1.10") is not four dot-separated parts followed by a port,
+    and used to come back unmasked.
     """
+    if addr is None:
+        return "<none>"
     addr_str = str(addr)
     if not addr_str:
         return "<none>"
-    parts = addr_str.rsplit(":", 1)
-    ip_part = parts[0]
-    port_suffix = f":{parts[1]}" if len(parts) == 2 else ""
-    octets = ip_part.split(".")
-    if len(octets) == 4:
-        return f"{octets[0]}.x.x.{octets[3]}{port_suffix}"
-    return addr_str
+    return _IPV4.sub(r"\1.x.x.\2", addr_str)
 
 
 def default_domain_for(obj: dict[str, Any]) -> str:
