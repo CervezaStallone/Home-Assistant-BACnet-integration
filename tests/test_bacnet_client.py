@@ -1960,6 +1960,62 @@ class TestRequestThrottle:
         asyncio.run(run())
 
 
+class TestObjectListCompleteness:
+    """read_object_list_checked() says whether the device was read in full,
+    so a rescan can tell an object that is gone from one that was not read."""
+
+    def _read(self, app_read, metadata=None):
+        import asyncio
+        from unittest.mock import AsyncMock, MagicMock
+
+        client = BACnetClient(local_ip="127.0.0.1", local_port=47814)
+        client._app = MagicMock()
+        client._app.read_property = app_read
+
+        async def _metadata(_address, wanted):
+            keys = [f"{o['object_type']}:{o['instance']}" for o in wanted]
+            return {k: (metadata or {}).get(k, {"key": k}) for k in keys}
+
+        client.read_objects_metadata = AsyncMock(side_effect=_metadata)
+        return asyncio.run(client.read_object_list_checked("192.168.1.50", 1))
+
+    def test_a_bulk_read_is_complete(self):
+        async def read(_addr, _oid, _prop, array_index=None):
+            return [("analog-input", 1), ("analog-input", 2)]
+
+        objects, complete = self._read(read)
+        assert len(objects) == 2
+        assert complete is True
+
+    def test_a_skipped_element_makes_the_list_incomplete(self):
+        async def read(_addr, _oid, _prop, array_index=None):
+            if array_index is None:
+                raise RuntimeError("segmentation not supported")
+            if array_index == 0:
+                return 3
+            if array_index == 2:
+                raise TimeoutError
+            return ("analog-input", array_index)
+
+        objects, complete = self._read(read)
+        assert len(objects) == 2
+        assert complete is False
+
+    def test_unreadable_metadata_makes_the_list_incomplete(self):
+        async def read(_addr, _oid, _prop, array_index=None):
+            return [("analog-input", 1), ("analog-input", 2)]
+
+        objects, complete = self._read(read, metadata={"0:2": None})
+        assert len(objects) == 1
+        assert complete is False
+
+    def test_no_list_at_all_is_not_complete(self):
+        async def read(_addr, _oid, _prop, array_index=None):
+            raise TimeoutError
+
+        assert self._read(read) == ([], False)
+
+
 class TestCovFailureLogsMaskTheAddress:
     """Every other log line masks the device address; the COV failure lines
     printed it in full, at WARNING, where it ends up in pasted bug reports."""
