@@ -239,3 +239,29 @@ def test_foreign_app_can_be_unregistered():
             await client.disconnect(graceful=False)
 
     assert asyncio.run(run()) == (True, True)
+
+
+def test_write_property_returns_a_marker_string_without_sending_anything():
+    """write_property() answers "-no property type-" for a property its
+    vendor table doesn't know, before a request is built (service/object.py
+    349, 354). The marker is a plain str, so a CharacterString value that
+    happens to read the same can't be confused with it."""
+
+    async def run():
+        async with _device_and_client() as (_device, _point, client, address):
+            raw = await client._app.write_property(
+                Address(address), ObjectIdentifier("analog-value,1"), 5000, 1.0
+            )
+            ok = await client.write_property(
+                device_address=address,
+                object_type=2,
+                instance=1,
+                property_name="5000",
+                value=1.0,
+            )
+            return raw, type(raw), ok
+
+    raw, raw_type, ok = asyncio.run(run())
+    assert raw == "-no property type-"
+    assert raw_type is str
+    assert ok is False, "a write that never left the host must not report success"
