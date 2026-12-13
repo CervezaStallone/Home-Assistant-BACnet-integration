@@ -79,7 +79,10 @@ def _same(old: Any, new: Any) -> bool:
 
 
 # What a Trend Log entity shows: the number of records, and whether it logs.
-TREND_LOG_PROPERTIES = ("recordCount", "logEnable")
+# A Trend Log's switch is the standard property Enable (133); there is no
+# "logEnable", and BACpypes3 refuses a name it does not know while building
+# the request, which failed the whole poll of the object.
+TREND_LOG_PROPERTIES = ("recordCount", "enable")
 
 # COV subscription lifetime.  BACpypes3's change_of_value() context manager
 # automatically renews the subscription before it expires.  Each subscription
