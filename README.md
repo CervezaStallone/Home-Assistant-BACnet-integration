@@ -129,6 +129,19 @@ The integration is provided as is, without warranty (GPL-3.0, sections 15–16).
 | Multi-State Value | Sensor | Auto-detected |
 | Schedule | Sensor (current value) | Via `bacnet.write_schedule` |
 | Trend Log | Sensor (number of records) | No — records via `bacnet.read_trend_log` |
+| Lighting Output | Number (percent) | Yes, priority array |
+| Color Temperature | Number (Kelvin) | Yes, no priority |
+| Color | Sensor (`x,y`) | No |
+| Channel | Number | Yes, priority forwarded to members |
+| Timer | Sensor (remaining ms) | No |
+| Integer, Large Analog, and Positive Integer Value | Number when commandable, otherwise sensor | When commandable |
+| Calendar | Binary sensor | No |
+| Accumulator, Pulse Converter, Loop, Staging | Sensor or number (staging) | Staging only |
+| CharacterString, OctetString, BitString, Date, Time, and DateTime values | Sensor | No |
+| Binary Lighting Output | Switch | Yes, priority array |
+| Life Safety Point and Zone, Load Control, Access Door, Command | Sensor | No |
+
+Objects that are not points stay out of the picker: Device, File, Network Port, groups, logs, notification, program, and the access-credential and elevator objects. Averaging has no Present_Value (135-2024 §12.5).
 
 > Value objects may or may not support writes — the integration auto-detects this by checking for a Priority Array during discovery.
 >

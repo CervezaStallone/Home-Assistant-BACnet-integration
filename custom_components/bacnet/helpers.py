@@ -136,14 +136,23 @@ def default_domain_for(obj: dict[str, Any]) -> str:
         DEFAULT_DOMAIN_MAP,
         OBJECT_TYPE_ANALOG_VALUE,
         OBJECT_TYPE_BINARY_VALUE,
+        OBJECT_TYPE_INTEGER_VALUE,
+        OBJECT_TYPE_LARGE_ANALOG_VALUE,
         OBJECT_TYPE_MULTI_STATE_VALUE,
+        OBJECT_TYPE_POSITIVE_INTEGER_VALUE,
     )
 
     obj_type = obj["object_type"]
     commandable = obj.get("commandable", False)
     if obj_type == OBJECT_TYPE_BINARY_VALUE:
         return "switch" if commandable else "binary_sensor"
-    if obj_type in {OBJECT_TYPE_ANALOG_VALUE, OBJECT_TYPE_MULTI_STATE_VALUE}:
+    if obj_type in {
+        OBJECT_TYPE_ANALOG_VALUE,
+        OBJECT_TYPE_MULTI_STATE_VALUE,
+        OBJECT_TYPE_INTEGER_VALUE,
+        OBJECT_TYPE_LARGE_ANALOG_VALUE,
+        OBJECT_TYPE_POSITIVE_INTEGER_VALUE,
+    }:
         return "number" if commandable else "sensor"
     return DEFAULT_DOMAIN_MAP.get(obj_type, "sensor")
 

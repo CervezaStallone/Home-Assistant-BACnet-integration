@@ -3,7 +3,7 @@ Sensor platform for BACnet IP integration.
 
 Creates HA sensor entities for BACnet objects mapped to the "sensor" domain.
 Typically: Analog Input, Analog Value (read-only), Multi-State Input,
-Multi-State Value (read-only).
+Multi-State Value (read-only), Color, Channel and Timer.
 
 Sensors are read-only and display the presentValue.
 """
@@ -34,7 +34,10 @@ from .const import (
     OBJECT_TYPE_ANALOG_INPUT,
     OBJECT_TYPE_ANALOG_OUTPUT,
     OBJECT_TYPE_ANALOG_VALUE,
+    OBJECT_TYPE_COLOR_TEMPERATURE,
+    OBJECT_TYPE_LIGHTING_OUTPUT,
     OBJECT_TYPE_SCHEDULE,
+    OBJECT_TYPE_TIMER,
     OBJECT_TYPE_TREND_LOG,
     STATE_CLASS_NONE,
 )
@@ -118,6 +121,13 @@ class BACnetSensor(BACnetEntity, SensorEntity):
 
         # Determine device class and native unit from BACnet units
         unit, device_class = BACNET_UNITS.get(obj.get("units") or "", (None, None))
+        if unit is None:
+            # These types have no Units property; the unit is in the standard.
+            unit = {
+                OBJECT_TYPE_LIGHTING_OUTPUT: "%",  # 135-2024 §12.54.4
+                OBJECT_TYPE_COLOR_TEMPERATURE: "K",  # §12.66.4
+                OBJECT_TYPE_TIMER: "ms",  # §12.57.5
+            }.get(obj["object_type"])
         if device_class == SensorDeviceClass.VOLUME:
             # Water or gas, so the energy dashboard offers it
             device_class = coordinator.meter_types.get(self._obj_key, device_class)
@@ -178,6 +188,11 @@ class BACnetSensor(BACnetEntity, SensorEntity):
         if self.object_type == OBJECT_TYPE_SCHEDULE:
             # A schedule's value can be any primitive type (real, enumerated…)
             return float(f"{value:.7g}") if isinstance(value, float) else value
+        # Channel values may be Real; color is already "x,y" text.
+        if isinstance(value, float):
+            return float(f"{float(value):.7g}")
+        if isinstance(value, str):
+            return value
         # Multi-state values are integers
         try:
             return int(value)

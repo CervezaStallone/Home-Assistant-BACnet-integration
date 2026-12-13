@@ -125,6 +125,20 @@ class TestDefaultDomainFor:
             (OBJECT_TYPE_BINARY_VALUE, False, "binary_sensor"),
             (OBJECT_TYPE_MULTI_STATE_VALUE, True, "number"),
             (OBJECT_TYPE_MULTI_STATE_VALUE, False, "sensor"),
+            # Blinkt demo: lighting is a commandable percent; the rest are
+            # readable without a priority array.
+            (54, True, "number"),
+            (64, False, "number"),
+            (63, False, "sensor"),
+            (53, False, "number"),
+            (31, False, "sensor"),
+            (45, True, "number"),
+            (45, False, "sensor"),
+            (46, True, "number"),
+            (48, False, "sensor"),
+            (6, False, "binary_sensor"),
+            (60, False, "number"),
+            (55, True, "switch"),
         ],
     )
     def test_domain(self, obj_type, commandable, expected):

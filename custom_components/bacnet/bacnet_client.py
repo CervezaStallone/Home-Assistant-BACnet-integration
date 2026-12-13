@@ -35,14 +35,17 @@ from bacpypes3.apdu import (
 )
 from bacpypes3.basetypes import (
     CalendarEntry,
+    ChannelValue,
     DailySchedule,
     DateRange,
+    DateTime,
     ErrorType,
     PropertyIdentifier,
     SpecialEvent,
     SpecialEventPeriod,
     TimeValue,
     WeekNDay,
+    XYColor,
 )
 from bacpypes3.constructeddata import AnyAtomic, ArrayOf
 from bacpypes3.ipv4.app import ForeignApplication, NormalApplication
@@ -69,16 +72,31 @@ from .const import (
     DEFAULT_WRITE_PRIORITY,
     MAX_CONCURRENT_REQUESTS,
     MAX_OUTSTANDING_REQUESTS,
+    OBJECT_TYPE_ACCUMULATOR,
     OBJECT_TYPE_ANALOG_INPUT,
     OBJECT_TYPE_ANALOG_OUTPUT,
     OBJECT_TYPE_ANALOG_VALUE,
     OBJECT_TYPE_BINARY_INPUT,
+    OBJECT_TYPE_BINARY_LIGHTING_OUTPUT,
     OBJECT_TYPE_BINARY_OUTPUT,
     OBJECT_TYPE_BINARY_VALUE,
+    OBJECT_TYPE_CHANNEL,
+    OBJECT_TYPE_COLOR,
+    OBJECT_TYPE_COLOR_TEMPERATURE,
+    OBJECT_TYPE_COMMAND,
+    OBJECT_TYPE_INTEGER_VALUE,
+    OBJECT_TYPE_LARGE_ANALOG_VALUE,
+    OBJECT_TYPE_LIGHTING_OUTPUT,
+    OBJECT_TYPE_LOOP,
     OBJECT_TYPE_MULTI_STATE_INPUT,
     OBJECT_TYPE_MULTI_STATE_OUTPUT,
     OBJECT_TYPE_MULTI_STATE_VALUE,
+    OBJECT_TYPE_NAMES,
+    OBJECT_TYPE_POSITIVE_INTEGER_VALUE,
+    OBJECT_TYPE_PULSE_CONVERTER,
     OBJECT_TYPE_SCHEDULE,
+    OBJECT_TYPE_STAGING,
+    OBJECT_TYPE_TIMER,
     OBJECT_TYPE_TREND_LOG,
     RPM_MAX_OBJECTS,
 )
@@ -183,26 +201,20 @@ def _chain(inner: asyncio.Future, outer: asyncio.Future) -> None:
     outer.add_done_callback(lambda _f: inner.cancel() if outer.cancelled() else None)
 
 
-# BACnet object types we support importing as HA entities
-SUPPORTED_OBJECT_TYPES: set[int] = {
-    OBJECT_TYPE_ANALOG_INPUT,
-    OBJECT_TYPE_ANALOG_OUTPUT,
-    OBJECT_TYPE_ANALOG_VALUE,
-    OBJECT_TYPE_BINARY_INPUT,
-    OBJECT_TYPE_BINARY_OUTPUT,
-    OBJECT_TYPE_BINARY_VALUE,
-    OBJECT_TYPE_MULTI_STATE_INPUT,
-    OBJECT_TYPE_MULTI_STATE_OUTPUT,
-    OBJECT_TYPE_MULTI_STATE_VALUE,
-    OBJECT_TYPE_SCHEDULE,
-    OBJECT_TYPE_TREND_LOG,
-}
+# BACnet object types we support importing as HA entities. Same set as
+# OBJECT_TYPE_NAMES: every standard object with a point-like Present_Value.
+SUPPORTED_OBJECT_TYPES: set[int] = set(OBJECT_TYPE_NAMES)
 
 # Object types that are inherently commandable (have a Priority Array)
 COMMANDABLE_TYPES: set[int] = {
     OBJECT_TYPE_ANALOG_OUTPUT,
     OBJECT_TYPE_BINARY_OUTPUT,
     OBJECT_TYPE_MULTI_STATE_OUTPUT,
+    # 135-2024 §12.54.4: Lighting Output Present_Value is commandable.
+    OBJECT_TYPE_LIGHTING_OUTPUT,
+    # 135-2024 §12.55.4: enumerated off/on, same priority-array control
+    # as Binary Output.
+    OBJECT_TYPE_BINARY_LIGHTING_OUTPUT,
 }
 
 # Object types that *may* be writable (Values can optionally be commandable)
@@ -210,6 +222,22 @@ POTENTIALLY_WRITABLE_TYPES: set[int] = {
     OBJECT_TYPE_ANALOG_VALUE,
     OBJECT_TYPE_BINARY_VALUE,
     OBJECT_TYPE_MULTI_STATE_VALUE,
+    OBJECT_TYPE_INTEGER_VALUE,
+    OBJECT_TYPE_LARGE_ANALOG_VALUE,
+    OBJECT_TYPE_POSITIVE_INTEGER_VALUE,
+}
+
+# Real/Double/integer values that publish Units and min/max, besides the
+# analog objects handled above.
+_NUMERIC_VALUE_TYPES: set[int] = {
+    OBJECT_TYPE_INTEGER_VALUE,
+    OBJECT_TYPE_LARGE_ANALOG_VALUE,
+    OBJECT_TYPE_POSITIVE_INTEGER_VALUE,
+    OBJECT_TYPE_STAGING,
+}
+_UNITS_TYPES: set[int] = _NUMERIC_VALUE_TYPES | {
+    OBJECT_TYPE_ACCUMULATOR,
+    OBJECT_TYPE_PULSE_CONVERTER,
 }
 
 ANALOG_TYPES: set[int] = {
@@ -1637,6 +1665,13 @@ class BACnetClient:
         props = ["objectName", "description", "presentValue"]
         if obj_type in ANALOG_TYPES:
             props += ["units", "minPresValue", "maxPresValue", "resolution"]
+        elif obj_type == OBJECT_TYPE_COLOR_TEMPERATURE:
+            # Optional limits, Kelvin (135-2024 §12.66.4). No Units property.
+            props += ["minPresValue", "maxPresValue"]
+        elif obj_type in _NUMERIC_VALUE_TYPES:
+            props += ["units", "minPresValue", "maxPresValue"]
+        elif obj_type in _UNITS_TYPES:
+            props.append("units")
         if obj_type in POTENTIALLY_WRITABLE_TYPES:
             props.append("priorityArray")
         if obj_type in MULTI_STATE_TYPES:
@@ -1737,10 +1772,17 @@ class BACnetClient:
 
         # Output types always have a Priority Array; Value types only if the
         # probe finds one. A failed probe keeps the known state (issue #27).
-        commandable = obj_type in COMMANDABLE_TYPES or (
-            obj_type in POTENTIALLY_WRITABLE_TYPES
-            and (
-                raw.get("priorityArray") is not None or known.get("commandable", False)
+        # Channel has no priority array, but a priority on Present_Value is
+        # forwarded to every member (135-2024 §12.53.5).
+        commandable = (
+            obj_type in COMMANDABLE_TYPES
+            or obj_type == OBJECT_TYPE_CHANNEL
+            or (
+                obj_type in POTENTIALLY_WRITABLE_TYPES
+                and (
+                    raw.get("priorityArray") is not None
+                    or known.get("commandable", False)
+                )
             )
         )
         metadata: dict[str, Any] = {
@@ -1753,7 +1795,11 @@ class BACnetClient:
             "present_value": self._coerce_value(raw.get("presentValue")),
             "commandable": bool(commandable),
         }
-        if obj_type in ANALOG_TYPES:
+        if (
+            obj_type in ANALOG_TYPES
+            or obj_type == OBJECT_TYPE_COLOR_TEMPERATURE
+            or obj_type in _NUMERIC_VALUE_TYPES
+        ):
             # NaN/inf ("no limit") would never compare equal to itself and
             # isn't valid JSON, so every metadata check reloaded the entry
             # in a loop (issue #62).
@@ -1763,7 +1809,8 @@ class BACnetClient:
 
             metadata["min_value"] = _pick("minPresValue", "min_value", _finite)
             metadata["max_value"] = _pick("maxPresValue", "max_value", _finite)
-            metadata["resolution"] = _pick("resolution", "resolution", _finite)
+            if obj_type in ANALOG_TYPES:
+                metadata["resolution"] = _pick("resolution", "resolution", _finite)
         if obj_type in MULTI_STATE_TYPES:
             metadata["number_of_states"] = _pick(
                 "numberOfStates", "number_of_states", int
@@ -3326,10 +3373,30 @@ class BACnetClient:
         # never leaks BACpypes3 objects into HA state.
         if isinstance(value, bool):
             return bool(value)
+        # BinaryPV and BinaryLightingPV stay 0/1 for switch control.
+        # Other enumerations keep their name (life-safety "alarm", door "lock").
+        if isinstance(value, Enumerated):
+            if type(value).__name__ in {"Enumerated", "BinaryPV", "BinaryLightingPV"}:
+                return int(value)
+            return str(value)
         if isinstance(value, int):
             return int(value)
+        if isinstance(value, DateTime):
+            return f"{value.date}T{value.time}"
+        if isinstance(value, bytes):
+            return value.hex()
         if isinstance(value, str):
             return str(value)
+        # BACnetxyColor (135-2024 §12.65.4). str() is the object repr, which
+        # changes every read and is not JSON-stable.
+        if isinstance(value, XYColor):
+            return f"{float(value.xCoordinate):.7g},{float(value.yCoordinate):.7g}"
+        # BACnetChannelValue (135-2024 §12.53.5): one chosen alternative.
+        if isinstance(value, ChannelValue):
+            choice = value._choice
+            if not choice:
+                return None
+            return BACnetClient._coerce_value(getattr(value, choice))
         # Generic fallback
         return str(value)
 
@@ -3385,13 +3452,27 @@ class BACnetClient:
             OBJECT_TYPE_ANALOG_INPUT,
             OBJECT_TYPE_ANALOG_OUTPUT,
             OBJECT_TYPE_ANALOG_VALUE,
+            # Percent, 0.0–100.0 (135-2024 §12.54.4).
+            OBJECT_TYPE_LIGHTING_OUTPUT,
+            OBJECT_TYPE_LOOP,
+            OBJECT_TYPE_PULSE_CONVERTER,
+            OBJECT_TYPE_STAGING,
+            # BACnetChannelValue real alternative (135-2024 §12.53.5).
+            OBJECT_TYPE_CHANNEL,
         }:
             return Real(float(value))
+
+        if object_type == OBJECT_TYPE_LARGE_ANALOG_VALUE:
+            return Double(float(value))
+
+        if object_type == OBJECT_TYPE_INTEGER_VALUE:
+            return Integer(int(value))
 
         if object_type in {
             OBJECT_TYPE_BINARY_INPUT,
             OBJECT_TYPE_BINARY_OUTPUT,
             OBJECT_TYPE_BINARY_VALUE,
+            OBJECT_TYPE_BINARY_LIGHTING_OUTPUT,
         }:
             # BACnet binary PV is an Enumerated type: 0=inactive, 1=active
             # Using Enumerated (not Unsigned) per ASHRAE 135 - strict devices
@@ -3402,6 +3483,12 @@ class BACnetClient:
             OBJECT_TYPE_MULTI_STATE_INPUT,
             OBJECT_TYPE_MULTI_STATE_OUTPUT,
             OBJECT_TYPE_MULTI_STATE_VALUE,
+            # Kelvin (135-2024 §12.66.4) and remaining milliseconds (§12.57.5).
+            OBJECT_TYPE_COLOR_TEMPERATURE,
+            OBJECT_TYPE_TIMER,
+            OBJECT_TYPE_COMMAND,
+            OBJECT_TYPE_ACCUMULATOR,
+            OBJECT_TYPE_POSITIVE_INTEGER_VALUE,
         }:
             return Unsigned(int(value))
 
@@ -3425,6 +3512,11 @@ class BACnetClient:
         "multiStateValue": OBJECT_TYPE_MULTI_STATE_VALUE,
         "schedule": OBJECT_TYPE_SCHEDULE,
         "trendLog": OBJECT_TYPE_TREND_LOG,
+        "timer": OBJECT_TYPE_TIMER,
+        "channel": OBJECT_TYPE_CHANNEL,
+        "lightingOutput": OBJECT_TYPE_LIGHTING_OUTPUT,
+        "color": OBJECT_TYPE_COLOR,
+        "colorTemperature": OBJECT_TYPE_COLOR_TEMPERATURE,
         # hyphenated (ASHRAE 135 / BACpypes3 str() output)
         "analog-input": OBJECT_TYPE_ANALOG_INPUT,
         "analog-output": OBJECT_TYPE_ANALOG_OUTPUT,
@@ -3435,6 +3527,8 @@ class BACnetClient:
         "multi-state-input": OBJECT_TYPE_MULTI_STATE_INPUT,
         "multi-state-output": OBJECT_TYPE_MULTI_STATE_OUTPUT,
         "multi-state-value": OBJECT_TYPE_MULTI_STATE_VALUE,
+        "lighting-output": OBJECT_TYPE_LIGHTING_OUTPUT,
+        "color-temperature": OBJECT_TYPE_COLOR_TEMPERATURE,
     }
 
     # Property name conversions for ReadPropertyMultiple (RPM uses hyphenated names)
@@ -3468,6 +3562,11 @@ class BACnetClient:
         OBJECT_TYPE_MULTI_STATE_VALUE: "multi-state-value",
         OBJECT_TYPE_SCHEDULE: "schedule",
         OBJECT_TYPE_TREND_LOG: "trend-log",
+        OBJECT_TYPE_TIMER: "timer",
+        OBJECT_TYPE_CHANNEL: "channel",
+        OBJECT_TYPE_LIGHTING_OUTPUT: "lighting-output",
+        OBJECT_TYPE_COLOR: "color",
+        OBJECT_TYPE_COLOR_TEMPERATURE: "color-temperature",
     }
 
     @classmethod
@@ -3503,3 +3602,18 @@ class BACnetClient:
     def _int_to_object_type_str(cls, type_int: int) -> str:
         """Convert integer object type to BACpypes3 type string."""
         return cls._INT_TO_TYPE_STR.get(type_int) or str(ObjectType(type_int))
+
+
+def _register_standard_object_names() -> None:
+    """Fill Clause 21 hyphenated names for every imported object type.
+
+    ReadPropertyMultiple skips a type that has no entry in _INT_TO_TYPE_STR,
+    which drops the object from polls even after it was imported.
+    """
+    for type_id in SUPPORTED_OBJECT_TYPES:
+        hyphen = str(ObjectType(type_id))
+        BACnetClient._INT_TO_TYPE_STR.setdefault(type_id, hyphen)
+        BACnetClient._TYPE_STR_TO_INT.setdefault(hyphen, type_id)
+
+
+_register_standard_object_names()

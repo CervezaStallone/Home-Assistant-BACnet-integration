@@ -2,7 +2,7 @@
 Switch platform for BACnet IP integration.
 
 Creates HA switch entities for BACnet objects mapped to "switch".
-Typically: Binary Output, Binary Value (when commandable).
+Typically: Binary Output, Binary Lighting Output, Binary Value (when commandable).
 
 Switches support on/off with proper Priority Array handling:
   - Turn ON  → write active (1) at the configured priority

@@ -157,6 +157,62 @@ class TestCoerceValue:
         assert result == 0
         assert type(result) is int
 
+    def test_every_imported_type_has_a_name_and_encoding(self):
+        from custom_components.bacnet.bacnet_client import SUPPORTED_OBJECT_TYPES
+        from custom_components.bacnet.const import OBJECT_TYPE_NAMES
+
+        for type_id in SUPPORTED_OBJECT_TYPES:
+            assert type_id in OBJECT_TYPE_NAMES
+            hyphen = BACnetClient._INT_TO_TYPE_STR[type_id]
+            assert BACnetClient._object_type_str_to_int(hyphen) == type_id
+
+    @bacpypes3_required
+    def test_named_enumeration_keeps_its_name(self):
+        from bacpypes3.basetypes import BinaryLightingPV, LifeSafetyState
+
+        assert BACnetClient._coerce_value(LifeSafetyState("alarm")) == "alarm"
+        assert BACnetClient._coerce_value(Enumerated(1)) == 1
+        assert BACnetClient._coerce_value(BinaryLightingPV("on")) == 1
+        assert BACnetClient._coerce_value(BinaryLightingPV("off")) == 0
+        written = BACnetClient._python_to_bacnet_value(40, 53)
+        assert isinstance(written, Real)
+        assert float(written) == 40.0
+
+    def test_blinkt_types_are_imported(self):
+        """Device 86044 (apps/blinkt) has only these; dropping them empties the picker."""
+        from custom_components.bacnet.bacnet_client import SUPPORTED_OBJECT_TYPES
+
+        for type_id in (31, 53, 54, 63, 64):
+            assert type_id in SUPPORTED_OBJECT_TYPES
+            assert type_id in BACnetClient._INT_TO_TYPE_STR
+
+    @bacpypes3_required
+    def test_xy_color_is_coordinates(self):
+        from bacpypes3.basetypes import XYColor
+        from bacpypes3.primitivedata import Real
+
+        value = XYColor(xCoordinate=Real(0.3127), yCoordinate=Real(0.329))
+        assert BACnetClient._coerce_value(value) == "0.3127,0.329"
+
+    @bacpypes3_required
+    def test_channel_value_unwraps_the_choice(self):
+        from bacpypes3.basetypes import ChannelValue, XYColor
+        from bacpypes3.primitivedata import Real
+
+        assert BACnetClient._coerce_value(ChannelValue(real=Real(80))) == 80.0
+        color = ChannelValue(
+            xycolor=XYColor(xCoordinate=Real(0.4), yCoordinate=Real(0.5))
+        )
+        assert BACnetClient._coerce_value(color) == "0.4,0.5"
+
+    @bacpypes3_required
+    def test_lighting_and_color_temperature_write_types(self):
+        assert isinstance(BACnetClient._python_to_bacnet_value(40, 54), Real)
+        assert float(BACnetClient._python_to_bacnet_value(40, 54)) == 40.0
+        written = BACnetClient._python_to_bacnet_value(2700, 64)
+        assert isinstance(written, Unsigned)
+        assert int(written) == 2700
+
     def test_fallback_converts_to_str(self):
         class Weird:
             def __str__(self):
@@ -219,6 +275,13 @@ class TestObjectTypeMapping:
             ("analogInput", 0),
             ("binaryValue", 5),
             ("multiStateOutput", 14),
+            ("lighting-output", 54),
+            ("lightingOutput", 54),
+            ("color-temperature", 64),
+            ("colorTemperature", 64),
+            ("color", 63),
+            ("channel", 53),
+            ("timer", 31),
         ],
     )
     def test_str_to_int(self, name, expected):
@@ -238,6 +301,11 @@ class TestObjectTypeMapping:
             (4, "binary-output"),
             (5, "binary-value"),
             (19, "multi-state-value"),
+            (54, "lighting-output"),
+            (64, "color-temperature"),
+            (63, "color"),
+            (53, "channel"),
+            (31, "timer"),
         ],
     )
     def test_int_to_str(self, type_int, expected_str):

@@ -204,6 +204,16 @@ class TestSwitchIsOn:
         entity = _switch(obj, {"4:1": {"presentValue": 0}})
         assert entity.is_on is False
 
+    def test_binary_lighting_on_off(self):
+        obj = {
+            "object_type": 55,
+            "instance": 1,
+            "commandable": True,
+            "object_name": "BLO",
+        }
+        assert _switch(obj, {"55:1": {"presentValue": 1}}).is_on is True
+        assert _switch(obj, {"55:1": {"presentValue": 0}}).is_on is False
+
 
 # ---------------------------------------------------------------------------
 # BACnetNumber.native_value
@@ -251,6 +261,67 @@ class TestNumberNativeValue:
         assert entity._attr_native_min_value == 1
         assert entity._attr_native_max_value == 255
         assert entity._attr_native_step == 1.0
+
+    def test_lighting_output_is_percent(self):
+        obj = {
+            "object_type": 54,
+            "instance": 1,
+            "commandable": True,
+            "object_name": "LED",
+        }
+        entity = _number(obj, {"54:1": {"presentValue": 37.5}})
+        assert entity.native_value == 37.5
+        assert entity._attr_native_unit_of_measurement == "%"
+        assert entity._attr_native_min_value == 0
+        assert entity._attr_native_max_value == 100
+
+    def test_color_temperature_uses_published_limits(self):
+        obj = {
+            "object_type": 64,
+            "instance": 1,
+            "commandable": False,
+            "object_name": "CCT",
+            "min_value": 2700,
+            "max_value": 6500,
+        }
+        entity = _number(obj, {"64:1": {"presentValue": 4000}})
+        assert entity.native_value == 4000.0
+        assert entity._attr_native_unit_of_measurement == "K"
+        assert entity._attr_native_min_value == 2700
+        assert entity._attr_native_max_value == 6500
+
+
+class TestLightingSensorValues:
+    def test_color_state_is_coordinates(self):
+        obj = {
+            "object_type": 63,
+            "instance": 1,
+            "commandable": False,
+            "object_name": "Color",
+        }
+        entity = _sensor(obj, {"63:1": {"presentValue": "0.3127,0.329"}})
+        assert entity.native_value == "0.3127,0.329"
+
+    def test_timer_is_milliseconds(self):
+        obj = {
+            "object_type": 31,
+            "instance": 1,
+            "commandable": False,
+            "object_name": "Vacancy",
+        }
+        entity = _sensor(obj, {"31:1": {"presentValue": 15000}})
+        assert entity.native_value == 15000
+        assert entity._attr_native_unit_of_measurement == "ms"
+
+    def test_channel_keeps_a_real(self):
+        obj = {
+            "object_type": 53,
+            "instance": 1,
+            "commandable": False,
+            "object_name": "Lights",
+        }
+        entity = _sensor(obj, {"53:1": {"presentValue": 80.5}})
+        assert entity.native_value == 80.5
 
 
 # ---------------------------------------------------------------------------
