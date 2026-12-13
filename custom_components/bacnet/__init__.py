@@ -60,6 +60,7 @@ from .helpers import (
     extra_property_platform,
     object_key,
     object_label,
+    port_device_instance,
     stale_domain_overrides,
 )
 
@@ -371,9 +372,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 port_clients[local_port]["ref_count"],
             )
         else:
+            # One client per port, so one device instance per port: what the
+            # entries on it agree on, not what this entry happens to store,
+            # or the instance would depend on which entry is set up first.
+            _, device_instance = port_device_instance(hass, local_port)
             client = BACnetClient(
                 local_ip=local_ip,
                 local_port=local_port,
+                device_instance=device_instance,
                 interface=await async_local_interface(hass, local_ip),
             )
             try:

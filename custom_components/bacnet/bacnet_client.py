@@ -896,18 +896,21 @@ class BACnetClient:
                 self._close_app_quietly()
                 raise
             _LOGGER.info(
-                "BACnet Foreign Device registered with BBMD at %s (TTL=%ds)",
+                "BACnet Foreign Device registered with BBMD at %s "
+                "(TTL=%ds, device instance %d)",
                 _mask_address(bbmd_address),
                 bbmd_ttl,
+                self._device_instance,
             )
         else:
             _LOGGER.debug("Creating Normal BACnet application on %s", local_addr)
             self._app = NormalApplication(device_object, local_addr)
             self._set_broadcast_address()
             _LOGGER.info(
-                "BACnet client connected on %s (type=%s)",
+                "BACnet client connected on %s (type=%s, device instance %d)",
                 local_addr,
                 type(self._app).__name__,
+                self._device_instance,
             )
 
         _throttle_requests(
