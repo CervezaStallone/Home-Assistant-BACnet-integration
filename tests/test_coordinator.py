@@ -1813,3 +1813,70 @@ class TestPollKeepsValuesItDidNotRead:
         with pytest.raises(UpdateFailed):
             asyncio.run(coord._async_update_data())
         assert coord._updates_during_poll is None
+
+
+class TestShutdownCancelsSubscriptionsTogether:
+    """A graceful COV cancel waits for a device that may be gone, so cancelling
+    one after another made unloading a controller with many COV objects take
+    that wait times the number of subscriptions (about 17 minutes for 100)."""
+
+    def _silent(self, count):
+        """A coordinator with *count* subscriptions on a device that only
+        lets each cancel run into its wait; returns it and the peak in flight."""
+        import asyncio
+
+        coord = _make_coordinator(
+            objects=[{"object_type": 0, "instance": n} for n in range(count)]
+        )
+        coord._cov_subscriptions = {f"0:{n}": f"sub-{n}" for n in range(count)}
+        coord._cov_property_subscriptions = {"0:1:units": "prop-sub"}
+        state = {"in_flight": 0, "peak": 0}
+
+        async def _silent_device(_sub_key):
+            state["in_flight"] += 1
+            state["peak"] = max(state["peak"], state["in_flight"])
+            try:
+                await asyncio.sleep(0.01)  # stands in for the 10 s wait
+            finally:
+                state["in_flight"] -= 1
+
+        coord.client.unsubscribe_cov = _silent_device
+        coord.client.unsubscribe_cov_property = _silent_device
+        asyncio.run(coord.async_shutdown())
+        return coord, state["peak"]
+
+    def test_cancels_run_concurrently(self):
+        coord, peak = self._silent(9)
+
+        assert peak == 10  # all of them: fewer than the throttle lets out
+        assert coord._cov_subscriptions == {}
+        assert coord._cov_property_subscriptions == {}
+
+    def test_no_more_cancels_in_flight_than_the_throttle_lets_out(self):
+        """A cancel's wait starts when it is called. Starting hundreds at once
+        left those queued behind the request throttle to time out unsent, so
+        the subscription stayed on a slow device until it expired."""
+        from custom_components.bacnet.const import MAX_OUTSTANDING_REQUESTS
+
+        coord, peak = self._silent(MAX_OUTSTANDING_REQUESTS * 3)
+
+        assert peak == MAX_OUTSTANDING_REQUESTS
+        assert coord._cov_subscriptions == {}
+
+    def test_one_failing_cancel_does_not_keep_the_others_subscribed(self, caplog):
+        import asyncio
+        import logging
+        from unittest.mock import AsyncMock
+
+        coord = _make_coordinator(objects=[{"object_type": 0, "instance": 1}])
+        coord._cov_subscriptions = {"0:1": "sub-1", "0:2": "sub-2"}
+        coord.client.unsubscribe_cov = AsyncMock(side_effect=RuntimeError("gone"))
+        coord.client.unsubscribe_cov_property = AsyncMock()
+
+        with caplog.at_level(logging.DEBUG, logger="custom_components.bacnet"):
+            asyncio.run(coord.async_shutdown())
+
+        assert coord.client.unsubscribe_cov.await_count == 2
+        assert coord._cov_subscriptions == {}
+        # ...and the failures are not swallowed without a trace
+        assert caplog.text.count("COV cancel failed") == 2

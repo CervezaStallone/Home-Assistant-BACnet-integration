@@ -43,6 +43,7 @@ from .const import (
     LIVE_METADATA_BACNET_TO_PROPERTY,
     LIVE_METADATA_PROPERTY_TO_BACNET,
     MAX_CONCURRENT_REQUESTS,
+    MAX_OUTSTANDING_REQUESTS,
     MAX_SILENT_FAILURES,
     METADATA_PERSIST_DELAY,
     OBJECT_TYPE_ANALOG_INPUT,
@@ -1147,12 +1148,34 @@ class BACnetCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._persist_handle.cancel()
             self._persist_handle = None
 
-        for sub_key in list(self._cov_subscriptions.values()):
-            await self.client.unsubscribe_cov(sub_key)
-        self._cov_subscriptions.clear()
+        # Together, not one after another: each graceful cancel waits up to
+        # _COV_CANCEL_TIMEOUT for a device that may be gone, and a controller
+        # with hundreds of COV objects then held up the unload for as many
+        # times that long. But no more at once than the request throttle lets
+        # out: a cancel's wait starts when it is called, so one still queued
+        # behind the throttle when its time ran out was dropped and left the
+        # subscription on a slow device until it expired.
+        semaphore = asyncio.Semaphore(MAX_OUTSTANDING_REQUESTS)
 
-        for sub_key in list(self._cov_property_subscriptions.values()):
-            await self.client.unsubscribe_cov_property(sub_key)
+        async def _cancel(unsubscribe, sub_key: str) -> None:
+            async with semaphore:
+                try:
+                    await unsubscribe(sub_key)
+                except Exception as exc:  # noqa: BLE001
+                    # One failure must not leave the rest subscribed.
+                    _LOGGER.debug("COV cancel failed for %s: %s", sub_key, exc)
+
+        await asyncio.gather(
+            *(
+                _cancel(self.client.unsubscribe_cov, sub_key)
+                for sub_key in list(self._cov_subscriptions.values())
+            ),
+            *(
+                _cancel(self.client.unsubscribe_cov_property, sub_key)
+                for sub_key in list(self._cov_property_subscriptions.values())
+            ),
+        )
+        self._cov_subscriptions.clear()
         self._cov_property_subscriptions.clear()
 
         self._polled_objects.clear()
