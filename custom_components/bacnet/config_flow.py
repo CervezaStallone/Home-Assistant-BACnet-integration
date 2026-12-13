@@ -612,7 +612,7 @@ class BACnetConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     _LOGGER.debug(
                         "Reading object list from device %s at %s",
                         self._selected_device.get("device_id"),
-                        self._selected_device.get("address"),
+                        _mask_address(self._selected_device.get("address")),
                     )
                     self._discovered_objects = await self._client.read_object_list(
                         device_address=self._selected_device.get("address", ""),

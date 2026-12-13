@@ -1958,3 +1958,48 @@ class TestRequestThrottle:
             assert len(client._app.sent) == bc.MAX_OUTSTANDING_REQUESTS
 
         asyncio.run(run())
+
+
+class TestCovFailureLogsMaskTheAddress:
+    """Every other log line masks the device address; the COV failure lines
+    printed it in full, at WARNING, where it ends up in pasted bug reports."""
+
+    def _log(self, caplog, subscribe):
+        import asyncio
+        import logging
+        from unittest.mock import MagicMock
+
+        client = BACnetClient(local_ip="127.0.0.1", local_port=47814)
+        client._app = MagicMock()
+        client._app.change_of_value = MagicMock(side_effect=RuntimeError("boom"))
+        client._app.request = MagicMock(side_effect=RuntimeError("boom"))
+        with caplog.at_level(logging.INFO, logger="custom_components.bacnet"):
+            assert asyncio.run(subscribe(client)) is None
+        return caplog.text
+
+    def test_cov_subscription(self, caplog):
+        text = self._log(
+            caplog,
+            lambda client: client.subscribe_cov(
+                device_address="192.168.1.50",
+                object_type=0,
+                instance=1,
+                callback=lambda *a: None,
+            ),
+        )
+        assert "192.x.x.50" in text
+        assert "192.168.1.50" not in text
+
+    def test_cov_property_subscription(self, caplog):
+        text = self._log(
+            caplog,
+            lambda client: client.subscribe_cov_property(
+                device_address="192.168.1.50",
+                object_type=0,
+                instance=1,
+                property_name="units",
+                callback=lambda *a: None,
+            ),
+        )
+        assert "192.x.x.50" in text
+        assert "192.168.1.50" not in text
