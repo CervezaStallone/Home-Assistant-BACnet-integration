@@ -71,12 +71,19 @@ async def async_write_object_value(
     an error instead of silently keeping the old state.
     """
     client = coordinator.client
+    # A priority the caller spelled out is sent even when this object's
+    # commandability was never probed (an object reached by device + object_type
+    # that isn't imported): the caller asking for a priority is a better guess
+    # than "not commandable". A probed object keeps its answer.
+    commandable = obj.get("commandable", False) or bool(
+        priority is not None and obj.get("commandable_unknown")
+    )
     target = {
         "device_address": coordinator.device_address,
         "object_type": obj["object_type"],
         "instance": obj["instance"],
         "priority": priority or coordinator.write_priority,
-        "commandable": obj.get("commandable", False),
+        "commandable": commandable,
     }
     try:
         if value is None:

@@ -85,6 +85,60 @@ class TestWriteValue:
             asyncio.run(services.async_handle_write_value(hass, _call({"value": 1.0})))
 
 
+class TestPriorityOnNonImportedObject:
+    """A Value object reached by device + object_type has no probed Priority
+    Array. A priority the caller spelled out must still be sent — the device,
+    not the integration, decides whether it accepts one."""
+
+    def _write(self, monkeypatch, data):
+        services, hass, client, coordinator = _setup(monkeypatch)
+        _with_device(monkeypatch, services, hass, coordinator)
+        asyncio.run(services.async_handle_write_value(hass, _call(data)))
+        return client.write_property.await_args.kwargs
+
+    def test_explicit_priority_is_sent_to_a_value_object(self, monkeypatch):
+        kwargs = self._write(
+            monkeypatch,
+            {
+                "device": "dev1",
+                "object_type": "analog-value",
+                "instance": 7,
+                "value": 21.5,
+                "priority": 8,
+            },
+        )
+        assert kwargs["commandable"] is True
+        assert kwargs["priority"] == 8
+
+    def test_without_a_priority_nothing_is_assumed(self, monkeypatch):
+        """No priority asked for, commandability unknown: don't send one."""
+        kwargs = self._write(
+            monkeypatch,
+            {
+                "device": "dev1",
+                "object_type": "analog-value",
+                "instance": 7,
+                "value": 21.5,
+            },
+        )
+        assert kwargs["commandable"] is False
+
+    def test_a_probed_object_keeps_its_answer(self, monkeypatch):
+        """analog-input 3 has no Priority Array at all; an explicit priority
+        must not turn it into a commandable object."""
+        kwargs = self._write(
+            monkeypatch,
+            {
+                "device": "dev1",
+                "object_type": "analog-input",
+                "instance": 3,
+                "value": 21.5,
+                "priority": 8,
+            },
+        )
+        assert kwargs["commandable"] is False
+
+
 class TestTargetValidation:
     @pytest.mark.parametrize(
         ("unique_id", "platform"),
