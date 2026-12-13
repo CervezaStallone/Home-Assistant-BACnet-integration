@@ -15,6 +15,20 @@
   },
   {
     "vendor": "AB Regin",
+    "model": "Corrigo-E / EXOcompact",
+    "firmware": "3.4.0.8",
+    "version": "1.0.57",
+    "connection": "Same subnet",
+    "works": [
+      "Reading values",
+      "COV (live updates)"
+    ],
+    "notes": "",
+    "issue": null,
+    "source": "telemetry"
+  },
+  {
+    "vendor": "AB Regin",
     "model": "E283WEB",
     "firmware": "3.4.0.8",
     "version": "1.0.52",
@@ -1838,6 +1852,19 @@
   },
   {
     "vendor": "The Watt Stopper, Inc.",
+    "model": "LMBC-300",
+    "firmware": "07.32",
+    "version": "1.0.57",
+    "connection": "Same subnet",
+    "works": [
+      "Reading values"
+    ],
+    "notes": "",
+    "issue": null,
+    "source": "telemetry"
+  },
+  {
+    "vendor": "The Watt Stopper, Inc.",
     "model": "LMCP48",
     "firmware": "07.62",
     "version": "1.0.52",
@@ -1937,6 +1964,20 @@
     "model": "IQ4E",
     "firmware": "IQ4E96 Iss4.36 Oct 18 2024",
     "version": "1.0.54",
+    "connection": "Same subnet",
+    "works": [
+      "Reading values",
+      "COV (live updates)"
+    ],
+    "notes": "",
+    "issue": null,
+    "source": "telemetry"
+  },
+  {
+    "vendor": "Trend Control Systems Ltd",
+    "model": "IQ4E",
+    "firmware": "IQ4E96 Iss4.34 Jul 21 2022",
+    "version": "1.0.57",
     "connection": "Same subnet",
     "works": [
       "Reading values",
