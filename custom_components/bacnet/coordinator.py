@@ -1124,12 +1124,22 @@ class BACnetCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._persist_handle.cancel()
             self._persist_handle = None
 
-        for sub_key in list(self._cov_subscriptions.values()):
-            await self.client.unsubscribe_cov(sub_key)
+        # Together, not one after another: each graceful cancel waits up to
+        # _COV_CANCEL_TIMEOUT for a device that may be gone, and a controller
+        # with hundreds of COV objects then held up the unload for as many
+        # times that long. An exception must not leave the rest subscribed.
+        await asyncio.gather(
+            *(
+                self.client.unsubscribe_cov(sub_key)
+                for sub_key in list(self._cov_subscriptions.values())
+            ),
+            *(
+                self.client.unsubscribe_cov_property(sub_key)
+                for sub_key in list(self._cov_property_subscriptions.values())
+            ),
+            return_exceptions=True,
+        )
         self._cov_subscriptions.clear()
-
-        for sub_key in list(self._cov_property_subscriptions.values()):
-            await self.client.unsubscribe_cov_property(sub_key)
         self._cov_property_subscriptions.clear()
 
         self._polled_objects.clear()

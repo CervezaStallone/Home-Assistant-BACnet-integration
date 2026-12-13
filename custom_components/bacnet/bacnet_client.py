@@ -414,6 +414,10 @@ _SCHEDULE_READ_TIMEOUT = 60.0
 # Longer than BACpypes3's own retries (3 s x 4 sends), so a write the device
 # answers late is not reported as failed.
 _WRITE_TIMEOUT = 15.0
+# How long a COV cancel waits for BACpypes3 to tell the device before the
+# reader task is cancelled outright (#29). A device that is gone costs this
+# much per subscription, so callers cancel their subscriptions together.
+_COV_CANCEL_TIMEOUT = 10.0
 _SCHEDULE_PROPERTIES = (
     "presentValue",
     "scheduleDefault",
@@ -3007,7 +3011,7 @@ class BACnetClient:
         if stop_event is not None:
             stop_event.set()
             try:
-                await asyncio.wait_for(asyncio.shield(task), timeout=10.0)
+                await asyncio.wait_for(asyncio.shield(task), _COV_CANCEL_TIMEOUT)
             except TimeoutError:
                 pass
             except asyncio.CancelledError:
@@ -3320,7 +3324,7 @@ class BACnetClient:
         if stop_event is not None:
             stop_event.set()
             try:
-                await asyncio.wait_for(asyncio.shield(task), timeout=10.0)
+                await asyncio.wait_for(asyncio.shield(task), _COV_CANCEL_TIMEOUT)
             except TimeoutError:
                 pass
             except asyncio.CancelledError:
