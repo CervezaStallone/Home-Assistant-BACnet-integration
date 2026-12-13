@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import logging
+import random
 from typing import Any
 
 import homeassistant.helpers.config_validation as cv
@@ -29,6 +30,7 @@ from .const import (
     CONF_DEVICE_ID,
     CONF_DEVICE_NAME,
     CONF_FIRMWARE_VERSION,
+    CONF_LOCAL_DEVICE_INSTANCE,
     CONF_LOCAL_IP,
     CONF_LOCAL_PORT,
     CONF_MODEL_NAME,
@@ -44,11 +46,13 @@ from .const import (
     DEFAULT_BBMD_TTL,
     DEFAULT_PORT,
     DOMAIN,
+    LOCAL_DEVICE_INSTANCE_MAX,
+    LOCAL_DEVICE_INSTANCE_MIN,
     MAX_BBMD_TTL,
     MIN_BBMD_TTL,
     SITE_URL,
 )
-from .helpers import async_local_interface
+from .helpers import async_local_interface, port_device_instance
 from .helpers import mask_address as _mask_address
 from .helpers import object_key as _object_key
 from .helpers import object_label as _object_label
@@ -170,6 +174,9 @@ class BACnetConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             False  # True when reusing an existing entry's client
         )
         self._removed = False  # set by async_remove()
+        # Device instance drawn for a port no entry uses yet (#264), so the
+        # flow's own client and the entry it creates announce the same one.
+        self._drawn_instances: dict[int, int] = {}
 
     async def async_step_unignore(
         self, user_input: dict[str, Any] | None = None
@@ -214,6 +221,24 @@ class BACnetConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 _LOGGER.debug("Releasing borrowed client (not disconnecting)")
             self._client = None
             self._borrowed_client = False
+
+    def _local_device_instance(self, local_port: int) -> int | None:
+        """The device instance a new entry on *local_port* gets (#264).
+
+        Entries on one port share a client, so a new one takes over what is
+        already in use there — including nothing stored, the instance derived
+        from local IP and port that entries from before #264 keep. Only the
+        first entry on a port draws a number of its own: a random one, since
+        deriving it from an empty local IP gave every default installation
+        the same instance.
+        """
+        found, instance = port_device_instance(self.hass, local_port)
+        if found:
+            return instance
+        return self._drawn_instances.setdefault(
+            local_port,
+            random.randint(LOCAL_DEVICE_INSTANCE_MIN, LOCAL_DEVICE_INSTANCE_MAX),
+        )
 
     def _find_existing_client(self, local_port: int):
         """Return an already-connected BACnetClient bound to *local_port*, if any.
@@ -333,6 +358,7 @@ class BACnetConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 client = BACnetClient(
                     local_ip=local_ip,
                     local_port=local_port,
+                    device_instance=self._local_device_instance(local_port),
                     interface=await async_local_interface(self.hass, local_ip),
                 )
                 borrowed = False
@@ -537,10 +563,19 @@ class BACnetConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     await reporter.async_mark_asked()
 
                 # --- Create the config entry ---
+                device_instance = self._local_device_instance(
+                    self._network_config.get(CONF_LOCAL_PORT, DEFAULT_PORT)
+                )
                 return self.async_create_entry(
                     title=device_name,
                     data={
                         **self._network_config,
+                        # Absent when the port's entries predate #264.
+                        **(
+                            {}
+                            if device_instance is None
+                            else {CONF_LOCAL_DEVICE_INSTANCE: device_instance}
+                        ),
                         CONF_DEVICE_ID: self._selected_device["device_id"],
                         CONF_DEVICE_NAME: device_name,
                         CONF_DEVICE_ADDRESS: self._selected_device.get("address", ""),
@@ -677,12 +712,24 @@ class BACnetConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors[CONF_DEVICE_ADDRESS] = "invalid_ip"
             if not errors:
                 use_bbmd = user_input.get(CONF_USE_BBMD, False)
+                local_port = user_input.get(CONF_LOCAL_PORT, DEFAULT_PORT)
+                data = dict(entry.data)
+                # Moving to a port other entries use: take over their device
+                # instance (or their lack of one), as a new entry would. On a
+                # port of its own the entry keeps what it has.
+                found, instance = port_device_instance(
+                    self.hass, local_port, exclude_entry_id=entry.entry_id
+                )
+                if found:
+                    data.pop(CONF_LOCAL_DEVICE_INSTANCE, None)
+                    if instance is not None:
+                        data[CONF_LOCAL_DEVICE_INSTANCE] = instance
                 return self.async_update_reload_and_abort(
                     entry,
                     data={
-                        **entry.data,
+                        **data,
                         CONF_LOCAL_IP: user_input.get(CONF_LOCAL_IP, "").strip(),
-                        CONF_LOCAL_PORT: user_input.get(CONF_LOCAL_PORT, DEFAULT_PORT),
+                        CONF_LOCAL_PORT: local_port,
                         CONF_USE_BBMD: use_bbmd,
                         CONF_BBMD_ADDRESS: user_input.get(CONF_BBMD_ADDRESS, "").strip()
                         if use_bbmd

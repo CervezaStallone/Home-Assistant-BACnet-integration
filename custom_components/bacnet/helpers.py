@@ -105,6 +105,39 @@ async def async_local_interface(hass: Any, local_ip: str) -> str | None:
     return None
 
 
+def port_device_instance(
+    hass: Any, local_port: int, *, exclude_entry_id: str | None = None
+) -> tuple[bool, int | None]:
+    """The local device instance the entries on *local_port* agree on.
+
+    Entries on one port share a single client, so they must share one device
+    instance too, whichever of them is set up first. Returns ``(found,
+    instance)``: *found* is False when no entry uses the port yet. *instance*
+    is None when any entry on the port has none stored — an entry from before
+    #264, whose instance is derived from local IP and port and must not change
+    — and otherwise the lowest stored one, so the answer does not depend on
+    the order of the entries.
+    """
+    from .const import (  # local import avoids a cycle at module load
+        CONF_LOCAL_DEVICE_INSTANCE,
+        CONF_LOCAL_PORT,
+        DEFAULT_PORT,
+        DOMAIN,
+    )
+
+    stored = [
+        entry.data.get(CONF_LOCAL_DEVICE_INSTANCE)
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        if entry.entry_id != exclude_entry_id
+        and entry.data.get(CONF_LOCAL_PORT, DEFAULT_PORT) == local_port
+    ]
+    if not stored:
+        return False, None
+    if any(instance is None for instance in stored):
+        return True, None
+    return True, min(stored)
+
+
 def mask_address(addr: str | object) -> str:
     """Partially mask a network address for safe logging.
 
