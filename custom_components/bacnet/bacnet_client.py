@@ -461,7 +461,11 @@ def _time_to_json(time: Time) -> str:
 def _time_from_json(data: Any) -> Time:
     """ "HH:MM[:SS[.hh]]" with "*" wildcards -> BACnet Time."""
     if isinstance(data, int):
-        # YAML 1.1 reads an unquoted 22:00:00 as the sexagesimal int 79200.
+        # YAML 1.1 reads an unquoted 22:00:00 as the sexagesimal int 79200,
+        # and an unquoted 22:00 as 1320. Such a value has no leading zero, so
+        # HH:MM:SS is at least 3600 and HH:MM is below it.
+        if data < 3600:
+            return Time((*divmod(data, 60), 0, 0))
         minutes, second = divmod(data, 60)
         return Time((*divmod(minutes, 60), second, 0))
     main, _, hundredths = str(data).strip().partition(".")
