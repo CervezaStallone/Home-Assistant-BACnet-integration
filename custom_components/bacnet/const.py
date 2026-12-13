@@ -102,6 +102,8 @@ DEFAULT_BBMD_TTL = 900  # seconds (15 min)
 # a TTL of zero or less, so these are the bounds the device can be told.
 MIN_BBMD_TTL = 1  # seconds
 MAX_BBMD_TTL = 65535  # seconds (16-bit field, ASHRAE 135 Annex J.2.5)
+MIN_LOCAL_PORT = 1  # 0 means "any free port": a different one at every start
+MAX_LOCAL_PORT = 65535
 DEFAULT_POLLING_INTERVAL = 30  # seconds
 # Polling always runs (COV only adds faster updates in between), so a very
 # short interval loads every device and the network for little gain.
