@@ -19,14 +19,11 @@ import pytest
 from bacpypes3.app import Application
 from bacpypes3.appservice import ClientSSM, ServerSSM
 from bacpypes3.argparse import SimpleArgumentParser
-from bacpypes3.basetypes import ChannelValue
 from bacpypes3.local.analog import AnalogValueObjectCmd
-from bacpypes3.object import ChannelObject
 from bacpypes3.pdu import Address
-from bacpypes3.primitivedata import ObjectIdentifier, Real
+from bacpypes3.primitivedata import ObjectIdentifier
 
-from custom_components.bacnet.bacnet_client import BACnetClient
-from custom_components.bacnet.const import OBJECT_TYPE_CHANNEL
+from custom_components.bacnet.bacnet_client import BACnetClient, BACnetPropertyError
 
 
 def _free_port() -> int:
@@ -226,48 +223,374 @@ def test_failed_renewal_ends_the_subscription():
     asyncio.run(run())
 
 
-def test_channel_write_sends_a_channel_value():
-    """presentValue is ChannelValue. A bare Real raises TypeError on cast."""
+def _add_supported_objects(device) -> None:
+    """One instance of every type the picker imports.
+
+    Present values are the atomic choices the integration reads and writes.
+    A channel colorCommand is left off: BACpypes3 0.1.1 cannot decode it.
+    """
+    import datetime
+
+    from bacpypes3.basetypes import ChannelValue, DateTime, DateTimePattern, XYColor
+    from bacpypes3.constructeddata import AnyAtomic
+    from bacpypes3.object import (
+        AccessDoorObject,
+        AccumulatorObject,
+        AnalogInputObject,
+        AnalogOutputObject,
+        AnalogValueObject,
+        BinaryInputObject,
+        BinaryLightingOutputObject,
+        BinaryOutputObject,
+        BinaryValueObject,
+        BitStringValueObject,
+        CalendarObject,
+        ChannelObject,
+        CharacterStringValueObject,
+        ColorObject,
+        ColorTemperatureObject,
+        CommandObject,
+        DatePatternValueObject,
+        DateTimePatternValueObject,
+        DateTimeValueObject,
+        DateValueObject,
+        IntegerValueObject,
+        LargeAnalogValueObject,
+        LifeSafetyPointObject,
+        LifeSafetyZoneObject,
+        LightingOutputObject,
+        LoadControlObject,
+        LoopObject,
+        MultiStateInputObject,
+        MultiStateOutputObject,
+        MultiStateValueObject,
+        OctetStringValueObject,
+        PositiveIntegerValueObject,
+        PulseConverterObject,
+        ScheduleObject,
+        StagingObject,
+        TimePatternValueObject,
+        TimerObject,
+        TimeValueObject,
+        TrendLogObject,
+    )
+    from bacpypes3.primitivedata import (
+        BitString,
+        Date,
+        DatePattern,
+        Double,
+        OctetString,
+        Real,
+        Time,
+        TimePattern,
+    )
+
+    flags = {
+        "statusFlags": [False, False, False, False],
+        "outOfService": False,
+        "eventState": "normal",
+    }
+    date = Date(datetime.date(2026, 12, 13))
+    time = Time((12, 8, 0, 0))
+    when = datetime.datetime(2026, 12, 13, 12, 8, 0)
+    specs = [
+        (
+            AnalogInputObject,
+            "analog-input",
+            dict(presentValue=21.5, units="degrees-celsius", **flags),
+        ),
+        (
+            AnalogOutputObject,
+            "analog-output",
+            dict(presentValue=22.5, units="degrees-celsius", **flags),
+        ),
+        (
+            AnalogValueObject,
+            "analog-value",
+            dict(presentValue=23.5, units="degrees-celsius", **flags),
+        ),
+        (
+            BinaryInputObject,
+            "binary-input",
+            dict(presentValue="inactive", polarity="normal", **flags),
+        ),
+        (
+            BinaryOutputObject,
+            "binary-output",
+            dict(presentValue="active", polarity="normal", **flags),
+        ),
+        (BinaryValueObject, "binary-value", dict(presentValue="inactive", **flags)),
+        (CalendarObject, "calendar", {"presentValue": False, "dateList": []}),
+        (CommandObject, "command", {"presentValue": 1}),
+        (LoopObject, "loop", dict(presentValue=1.5, **flags)),
+        (
+            MultiStateInputObject,
+            "multi-state-input",
+            dict(presentValue=2, numberOfStates=3, **flags),
+        ),
+        (
+            MultiStateOutputObject,
+            "multi-state-output",
+            dict(presentValue=2, numberOfStates=3, **flags),
+        ),
+        (
+            MultiStateValueObject,
+            "multi-state-value",
+            dict(presentValue=2, numberOfStates=3, **flags),
+        ),
+        (ScheduleObject, "schedule", dict(presentValue=AnyAtomic(Real(1.5)), **flags)),
+        (
+            TrendLogObject,
+            "trend-log",
+            {
+                "enable": False,
+                "statusFlags": flags["statusFlags"],
+                "eventState": "normal",
+            },
+        ),
+        (
+            LifeSafetyPointObject,
+            "life-safety-point",
+            dict(presentValue="alarm", **flags),
+        ),
+        (LifeSafetyZoneObject, "life-safety-zone", dict(presentValue="quiet", **flags)),
+        (
+            AccumulatorObject,
+            "accumulator",
+            dict(presentValue=10, units="kilowatt-hours", **flags),
+        ),
+        (
+            PulseConverterObject,
+            "pulse-converter",
+            dict(presentValue=1.25, units="liters-per-hour", **flags),
+        ),
+        (LoadControlObject, "load-control", {"presentValue": "shed-inactive"}),
+        (AccessDoorObject, "access-door", dict(presentValue="lock", **flags)),
+        (
+            TimerObject,
+            "timer",
+            {"presentValue": 15000, "statusFlags": flags["statusFlags"]},
+        ),
+        (
+            BitStringValueObject,
+            "bitstring-value",
+            {
+                "presentValue": BitString([True, False, True]),
+                "statusFlags": flags["statusFlags"],
+            },
+        ),
+        (
+            CharacterStringValueObject,
+            "characterstring-value",
+            {"presentValue": "hello", "statusFlags": flags["statusFlags"]},
+        ),
+        (
+            DatePatternValueObject,
+            "datepattern-value",
+            {
+                "presentValue": DatePattern((255, 255, 255, 255)),
+                "statusFlags": flags["statusFlags"],
+            },
+        ),
+        (
+            DateValueObject,
+            "date-value",
+            {"presentValue": date, "statusFlags": flags["statusFlags"]},
+        ),
+        (
+            DateTimePatternValueObject,
+            "datetimepattern-value",
+            {
+                "presentValue": DateTimePattern(when),
+                "statusFlags": flags["statusFlags"],
+            },
+        ),
+        (
+            DateTimeValueObject,
+            "datetime-value",
+            {
+                "presentValue": DateTime(date=date, time=time),
+                "statusFlags": flags["statusFlags"],
+            },
+        ),
+        (
+            IntegerValueObject,
+            "integer-value",
+            dict(presentValue=37, units="no-units", **flags),
+        ),
+        (
+            LargeAnalogValueObject,
+            "large-analog-value",
+            {
+                "presentValue": Double(123456789.5),
+                "units": "no-units",
+                "statusFlags": flags["statusFlags"],
+            },
+        ),
+        (
+            OctetStringValueObject,
+            "octetstring-value",
+            {
+                "presentValue": OctetString(b"\x0a\xff"),
+                "statusFlags": flags["statusFlags"],
+            },
+        ),
+        (
+            PositiveIntegerValueObject,
+            "positive-integer-value",
+            dict(presentValue=8, units="no-units", **flags),
+        ),
+        (
+            TimePatternValueObject,
+            "timepattern-value",
+            {
+                "presentValue": TimePattern((255, 255, 255, 255)),
+                "statusFlags": flags["statusFlags"],
+            },
+        ),
+        (
+            TimeValueObject,
+            "time-value",
+            {"presentValue": time, "statusFlags": flags["statusFlags"]},
+        ),
+        (
+            ChannelObject,
+            "channel",
+            {
+                "presentValue": ChannelValue(real=Real(40.0)),
+                "statusFlags": flags["statusFlags"],
+                "outOfService": False,
+            },
+        ),
+        (
+            LightingOutputObject,
+            "lighting-output",
+            {
+                "presentValue": 37.5,
+                "statusFlags": flags["statusFlags"],
+                "outOfService": False,
+            },
+        ),
+        (
+            BinaryLightingOutputObject,
+            "binary-lighting-output",
+            {
+                "presentValue": "off",
+                "statusFlags": flags["statusFlags"],
+                "outOfService": False,
+            },
+        ),
+        (StagingObject, "staging", dict(presentValue=2.5, units="watts", **flags)),
+        (
+            ColorObject,
+            "color",
+            {"presentValue": XYColor(xCoordinate=Real(0.4), yCoordinate=Real(0.5))},
+        ),
+        (ColorTemperatureObject, "color-temperature", {"presentValue": 2700}),
+    ]
+    for cls, ident, kwargs in specs:
+        device.add_object(cls(objectIdentifier=(ident, 1), objectName=ident, **kwargs))
+
+
+def test_supported_objects_round_trip_on_a_loopback_device():
+    """The picker and the present-value codecs, with no device on the LAN.
+
+    A bare Real written to a channel raises TypeError inside BACpypes3.
+    """
+    from custom_components.bacnet.const import (
+        OBJECT_TYPE_BINARY_LIGHTING_OUTPUT,
+        OBJECT_TYPE_BITSTRING_VALUE,
+        OBJECT_TYPE_CHANNEL,
+        OBJECT_TYPE_COLOR,
+        OBJECT_TYPE_COLOR_TEMPERATURE,
+        OBJECT_TYPE_DATETIME_VALUE,
+        OBJECT_TYPE_INTEGER_VALUE,
+        OBJECT_TYPE_LARGE_ANALOG_VALUE,
+        OBJECT_TYPE_LIFE_SAFETY_POINT,
+        OBJECT_TYPE_LIGHTING_OUTPUT,
+        OBJECT_TYPE_NAMES,
+        OBJECT_TYPE_OCTETSTRING_VALUE,
+        OBJECT_TYPE_POSITIVE_INTEGER_VALUE,
+        OBJECT_TYPE_STAGING,
+        OBJECT_TYPE_TREND_LOG,
+    )
 
     async def run():
         port = _free_port()
         args = SimpleArgumentParser().parse_args(
-            ["--address", f"127.0.0.1:{port}", "--instance", "4001", "--name", "sim"]
+            [
+                "--address",
+                f"127.0.0.1:{port}",
+                "--instance",
+                "4002",
+                "--name",
+                "catalog",
+            ]
         )
         device = Application.from_args(args)
-        channel = ChannelObject(
-            objectIdentifier=("channel", 1),
-            objectName="Lights",
-            presentValue=ChannelValue(real=Real(0.0)),
-            statusFlags=[False] * 4,
-            outOfService=False,
-        )
-        device.add_object(channel)
+        _add_supported_objects(device)
         client = BACnetClient(local_ip="127.0.0.1", local_port=_free_port())
+        address = f"127.0.0.1:{port}"
         await client.connect()
         try:
-            ok = await client.write_property(
-                device_address=f"127.0.0.1:{port}",
-                object_type=OBJECT_TYPE_CHANNEL,
-                instance=1,
-                property_name="presentValue",
-                value=40,
-                commandable=True,
+            objects = await client.read_object_list(address, 4002)
+            found = {obj["object_type"]: obj for obj in objects}
+            assert set(found) == set(OBJECT_TYPE_NAMES)
+            assert found[OBJECT_TYPE_CHANNEL]["present_value"] == 40.0
+            assert found[OBJECT_TYPE_CHANNEL]["commandable"] is True
+            assert found[OBJECT_TYPE_LARGE_ANALOG_VALUE]["present_value"] == 123456789.5
+            assert (
+                found[OBJECT_TYPE_DATETIME_VALUE]["present_value"]
+                == "2026-12-13T12:08:00.00"
             )
-            read = await client._app.read_property(
-                Address(f"127.0.0.1:{port}"),
-                ObjectIdentifier("channel,1"),
-                "present-value",
-            )
-            return ok, read
+            assert found[OBJECT_TYPE_COLOR]["present_value"] == "0.4,0.5"
+            assert found[OBJECT_TYPE_LIFE_SAFETY_POINT]["present_value"] == "alarm"
+            assert found[OBJECT_TYPE_BINARY_LIGHTING_OUTPUT]["present_value"] == 0
+            assert found[OBJECT_TYPE_BITSTRING_VALUE]["present_value"] == [
+                True,
+                False,
+                True,
+            ]
+            assert found[OBJECT_TYPE_OCTETSTRING_VALUE]["present_value"] == "0aff"
+            assert found[OBJECT_TYPE_TREND_LOG]["present_value"] is None
+            writes = [
+                (OBJECT_TYPE_CHANNEL, 20, True, 20.0),
+                (OBJECT_TYPE_LIGHTING_OUTPUT, 50, True, 50.0),
+                (OBJECT_TYPE_BINARY_LIGHTING_OUTPUT, 1, True, 1),
+                (OBJECT_TYPE_COLOR_TEMPERATURE, 3000, False, 3000),
+                (OBJECT_TYPE_INTEGER_VALUE, 42, False, 42),
+                (OBJECT_TYPE_LARGE_ANALOG_VALUE, 123456789.25, False, 123456789.25),
+                (OBJECT_TYPE_POSITIVE_INTEGER_VALUE, 9, False, 9),
+                (OBJECT_TYPE_STAGING, 3.5, False, 3.5),
+            ]
+            for object_type, value, commandable, expected in writes:
+                ok = await client.write_property(
+                    address,
+                    object_type,
+                    1,
+                    "presentValue",
+                    value,
+                    commandable=commandable,
+                )
+                assert ok is True
+                read = BACnetClient._coerce_value(
+                    await client.read_property(address, object_type, 1, "presentValue")
+                )
+                assert read == expected
+            with pytest.raises(BACnetPropertyError):
+                await client.write_property(
+                    address,
+                    OBJECT_TYPE_INTEGER_VALUE,
+                    1,
+                    "presentValue",
+                    37.5,
+                    commandable=False,
+                )
         finally:
             await client.disconnect(graceful=False)
             device.close()
 
-    ok, read = asyncio.run(run())
-    assert ok is True
-    assert isinstance(read, ChannelValue)
-    assert float(read.real) == 40.0
+    asyncio.run(run())
 
 
 def test_foreign_app_can_be_unregistered():
