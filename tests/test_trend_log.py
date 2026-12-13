@@ -82,3 +82,50 @@ def test_from_start_time_reads_by_time():
     )
     assert records == [{"time": "2026-10-19T08:00:00", "value": 19.0}]
     assert app.ranges == [("t", None, "2026-10-19", "07:30:00", 50)]
+
+
+def test_every_value_choice_bacpypes3_can_log_is_returned():
+    """The choice names must match LogRecordLogDatum: "signedValue" and
+    "enumValue" do not exist there, so a log of a binary, multi-state or
+    integer object came back empty — as if the device logged nothing."""
+    from bacpypes3.primitivedata import BitString
+
+    app = _App(
+        [
+            _record("2026-10-19 10:00:00", enumeratedValue=1),
+            _record("2026-10-19 10:05:00", integerValue=-3),
+            _record("2026-10-19 10:10:00", bitstringValue=BitString([True, False])),
+        ],
+        record_count=500,
+    )
+    records = asyncio.run(_client(app).read_trend_log(_ADDR, 4, start=None, count=100))
+    assert records == [
+        {"time": "2026-10-19T10:00:00", "value": 1},
+        {"time": "2026-10-19T10:05:00", "value": -3},
+        {"time": "2026-10-19T10:10:00", "value": [True, False]},
+    ]
+
+
+def test_an_unreliable_real_is_no_number():
+    """NaN is how a device logs an unconnected input; it is not valid JSON and
+    Home Assistant rejects it, exactly as for a present value."""
+    app = _App([_record("2026-10-19 10:00:00", realValue=float("nan"))], record_count=1)
+    records = asyncio.run(_client(app).read_trend_log(_ADDR, 4, start=None, count=10))
+    assert records == [{"time": "2026-10-19T10:00:00", "value": None}]
+
+
+def test_an_any_value_record_is_skipped_not_returned_as_a_repr():
+    """anyValue holds an undecoded Any; without the type of the logged
+    property there is no value in it, only the object's repr."""
+    from bacpypes3.constructeddata import Any
+    from bacpypes3.primitivedata import Real
+
+    app = _App(
+        [
+            _record("2026-10-19 10:00:00", anyValue=Any(Real(21.5))),
+            _record("2026-10-19 10:05:00", realValue=22.0),
+        ],
+        record_count=2,
+    )
+    records = asyncio.run(_client(app).read_trend_log(_ADDR, 4, start=None, count=10))
+    assert records == [{"time": "2026-10-19T10:05:00", "value": 22.0}]

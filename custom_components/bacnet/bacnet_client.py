@@ -296,12 +296,19 @@ class BACnetPropertyError(Exception):
     """The device returned an error for a property read, or didn't answer."""
 
 
+# The choices of BACpypes3's LogRecordLogDatum that carry a logged value. The
+# names must match that class (bacpypes3/basetypes.py): a name it does not have
+# is never found, so those records are silently dropped. Its other choices —
+# logStatus, nullValue, failure, timeChange — are bookkeeping, not data points.
+# anyValue is left out on purpose: it holds an undecoded Any, whose type only
+# the logged property knows, so there is no value to give without that.
 _TREND_VALUE_CHOICES = (
     "realValue",
     "unsignedValue",
-    "signedValue",
+    "integerValue",
     "booleanValue",
-    "enumValue",
+    "enumeratedValue",
+    "bitstringValue",
 )
 
 
@@ -317,13 +324,12 @@ def _trend_record(record: Any) -> dict[str, Any] | None:
     hour, minute, second, _ = record.timestamp.time
     if 255 in (year, month, day, hour, minute, second):
         return None  # wildcard timestamp: not a point in time
-    value = getattr(datum, choice)
-    if choice == "realValue":
-        value = float(f"{float(value):.7g}")
-    elif choice == "booleanValue":
-        value = bool(value)
-    else:
-        value = int(value)
+    # _coerce_value knows each of these types: it turns a bit string into a
+    # list of booleans (int() would raise) and maps a non-finite Real to None,
+    # as it does for a present value.
+    value = BACnetClient._coerce_value(getattr(datum, choice))
+    if isinstance(value, float):
+        value = float(f"{value:.7g}")  # strip float32 noise
     return {
         "time": f"{year + 1900:04d}-{month:02d}-{day:02d}"
         f"T{hour:02d}:{minute:02d}:{second:02d}",
