@@ -112,3 +112,20 @@ def test_an_unreliable_real_is_no_number():
     app = _App([_record("2026-10-19 10:00:00", realValue=float("nan"))], record_count=1)
     records = asyncio.run(_client(app).read_trend_log(_ADDR, 4, start=None, count=10))
     assert records == [{"time": "2026-10-19T10:00:00", "value": None}]
+
+
+def test_an_any_value_record_is_skipped_not_returned_as_a_repr():
+    """anyValue holds an undecoded Any; without the type of the logged
+    property there is no value in it, only the object's repr."""
+    from bacpypes3.constructeddata import Any
+    from bacpypes3.primitivedata import Real
+
+    app = _App(
+        [
+            _record("2026-10-19 10:00:00", anyValue=Any(Real(21.5))),
+            _record("2026-10-19 10:05:00", realValue=22.0),
+        ],
+        record_count=2,
+    )
+    records = asyncio.run(_client(app).read_trend_log(_ADDR, 4, start=None, count=10))
+    assert records == [{"time": "2026-10-19T10:05:00", "value": 22.0}]
