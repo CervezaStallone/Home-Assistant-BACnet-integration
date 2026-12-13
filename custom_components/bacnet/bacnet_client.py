@@ -874,8 +874,15 @@ class BACnetClient:
                 _mask_address(bbmd_address),
             )
             self._app = ForeignApplication(device_object, local_addr)
-            bbmd_addr = IPv4Address(bbmd_address)
-            self._app.register(bbmd_addr, bbmd_ttl)
+            try:
+                bbmd_addr = IPv4Address(bbmd_address)
+                self._app.register(bbmd_addr, bbmd_ttl)
+            except Exception:
+                # The application already holds the UDP port; without this the
+                # port stays bound until Home Assistant restarts, so even a
+                # corrected address or TTL can't connect ("could not be bound").
+                self._close_app_quietly()
+                raise
             _LOGGER.info(
                 "BACnet Foreign Device registered with BBMD at %s (TTL=%ds)",
                 _mask_address(bbmd_address),
@@ -903,14 +910,17 @@ class BACnetClient:
             await self._wait_for_transport()
         except Exception:
             # Transport failed — clean up the app so the port is released.
-            try:
-                self._app.close()
-            except Exception:
-                _LOGGER.debug(
-                    "Error closing app after transport failure", exc_info=True
-                )
-            self._app = None
+            self._close_app_quietly()
             raise
+
+    def _close_app_quietly(self) -> None:
+        """Drop a half-built application and release its UDP port."""
+        try:
+            if self._app is not None:
+                self._app.close()
+        except Exception:
+            _LOGGER.debug("Error closing app during connect cleanup", exc_info=True)
+        self._app = None
 
     def _set_broadcast_address(self) -> None:
         """Give an app bound to 0.0.0.0 the subnet broadcast of the interface.
