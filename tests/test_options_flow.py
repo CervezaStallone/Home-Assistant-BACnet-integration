@@ -26,6 +26,7 @@ from custom_components.bacnet.const import (
     CONF_METER_TYPES,
     CONF_SELECTED_OBJECTS,
     CONF_STATE_CLASSES,
+    CONF_WRITE_TARGETS,
     METER_TYPE_CHOICES,
     STATE_CLASS_CHOICES,
 )
@@ -93,6 +94,26 @@ class TestPickObjects:
         )
         result = _run(flow.async_step_domain_mapping(), monkeypatch)
         assert result["fields"][CONF_CUSTOMIZE_OBJECTS] == ["0:3"]
+
+    def test_a_write_target_counts_as_a_customisation(self, monkeypatch):
+        """#236: an object whose only customisation is a write target was not
+        preselected, so submitting the picker as offered deleted it."""
+        flow = _flow([_AI, _AV_SP], options={CONF_WRITE_TARGETS: {"2:4": "8"}})
+        result = _run(flow.async_step_domain_mapping(), monkeypatch)
+        assert result["fields"][CONF_CUSTOMIZE_OBJECTS] == ["2:4"]
+
+    def test_submitting_the_picker_unchanged_keeps_a_write_target(self, monkeypatch):
+        flow = _flow([_AV_SP], options={CONF_WRITE_TARGETS: {"2:4": "8"}})
+        preselected = _run(flow.async_step_domain_mapping(), monkeypatch)["fields"][
+            CONF_CUSTOMIZE_OBJECTS
+        ]
+        result = _run(
+            flow.async_step_domain_mapping({CONF_CUSTOMIZE_OBJECTS: preselected}),
+            monkeypatch,
+        )
+        # Preselected, so the user lands on the per-object form instead of
+        # losing the setting to an empty pick.
+        assert result["step_id"] == "customize_objects"
 
     def test_picking_nothing_resets_selected_but_keeps_removed_leftovers(
         self, monkeypatch

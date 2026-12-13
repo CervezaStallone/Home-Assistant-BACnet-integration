@@ -315,6 +315,7 @@ class BACnetOptionsFlow(config_entries.OptionsFlow):
             | set(self._current(CONF_EXTRA_PROPERTIES))
             | set(self._current(CONF_STATE_CLASSES))
             | set(self._current(CONF_METER_TYPES))
+            | set(self._current(CONF_WRITE_TARGETS))
         )
         options = {_object_key(o): _object_label(o) for o in objects}
         schema = vol.Schema(
