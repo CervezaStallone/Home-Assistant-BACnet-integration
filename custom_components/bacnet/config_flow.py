@@ -44,6 +44,8 @@ from .const import (
     DEFAULT_BBMD_TTL,
     DEFAULT_PORT,
     DOMAIN,
+    MAX_BBMD_TTL,
+    MIN_BBMD_TTL,
     SITE_URL,
 )
 from .helpers import async_local_interface
@@ -55,6 +57,11 @@ from .helpers import object_type_options as _object_type_options
 from .helpers import select_objects_by_key as _select_objects_by_key
 
 _LOGGER = logging.getLogger(__name__)
+
+# A TTL outside this range cannot be registered at all: BACpypes3 raises on
+# zero or less, and the two-byte BVLL field truncates anything above 65535
+# (65536 would register with a TTL of 0).
+_BBMD_TTL = vol.All(vol.Coerce(int), vol.Range(min=MIN_BBMD_TTL, max=MAX_BBMD_TTL))
 
 
 def _validate_ip(ip_string: str) -> bool:
@@ -265,7 +272,7 @@ class BACnetConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Optional(CONF_TARGET_DEVICE_ID, default=0): vol.Coerce(int),
                 vol.Optional(CONF_USE_BBMD, default=False): bool,
                 vol.Optional(CONF_BBMD_ADDRESS, default=""): str,
-                vol.Optional(CONF_BBMD_TTL, default=DEFAULT_BBMD_TTL): vol.Coerce(int),
+                vol.Optional(CONF_BBMD_TTL, default=DEFAULT_BBMD_TTL): _BBMD_TTL,
             }
         )
 
@@ -450,7 +457,7 @@ class BACnetConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             default=self._network_config.get(
                                 CONF_BBMD_TTL, DEFAULT_BBMD_TTL
                             ),
-                        ): vol.Coerce(int),
+                        ): _BBMD_TTL,
                     }
                 ),
                 errors=errors,
@@ -706,7 +713,7 @@ class BACnetConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 ): str,
                 vol.Optional(
                     CONF_BBMD_TTL, default=current.get(CONF_BBMD_TTL, DEFAULT_BBMD_TTL)
-                ): vol.Coerce(int),
+                ): _BBMD_TTL,
             }
         )
         return self.async_show_form(

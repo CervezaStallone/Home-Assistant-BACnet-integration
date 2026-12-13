@@ -331,6 +331,25 @@ def _trend_record(record: Any) -> dict[str, Any] | None:
     }
 
 
+# What BACpypes3 answers instead of a value when its vendor table has no class
+# for the object type, or no type for the property (service/object.py 152, 159,
+# 349, 354, 1252, 1259). A write returns it before a request is even built, so
+# nothing reaches the device; a read returns it after the device answered, so it
+# would land in our data as if it were the value. Both are failures.
+_NO_TYPE_MARKERS = frozenset({"-no object class-", "-no property type-"})
+
+
+def _library_has_no_type(result: Any) -> bool:
+    """Whether *result* is BACpypes3's "I have no type for this" answer.
+
+    The marker is a plain ``str``; a real character-string property comes back
+    as ``CharacterString``, which is a ``str`` subclass but not ``str`` itself,
+    so a device whose description happens to read "-no object class-" is not
+    mistaken for a failure.
+    """
+    return type(result) is str and result in _NO_TYPE_MARKERS
+
+
 def _property_to_json(value: Any) -> Any:
     """Convert any BACpypes3 property value to plain JSON data.
 
@@ -855,8 +874,15 @@ class BACnetClient:
                 _mask_address(bbmd_address),
             )
             self._app = ForeignApplication(device_object, local_addr)
-            bbmd_addr = IPv4Address(bbmd_address)
-            self._app.register(bbmd_addr, bbmd_ttl)
+            try:
+                bbmd_addr = IPv4Address(bbmd_address)
+                self._app.register(bbmd_addr, bbmd_ttl)
+            except Exception:
+                # The application already holds the UDP port; without this the
+                # port stays bound until Home Assistant restarts, so even a
+                # corrected address or TTL can't connect ("could not be bound").
+                self._close_app_quietly()
+                raise
             _LOGGER.info(
                 "BACnet Foreign Device registered with BBMD at %s (TTL=%ds)",
                 _mask_address(bbmd_address),
@@ -884,14 +910,17 @@ class BACnetClient:
             await self._wait_for_transport()
         except Exception:
             # Transport failed — clean up the app so the port is released.
-            try:
-                self._app.close()
-            except Exception:
-                _LOGGER.debug(
-                    "Error closing app after transport failure", exc_info=True
-                )
-            self._app = None
+            self._close_app_quietly()
             raise
+
+    def _close_app_quietly(self) -> None:
+        """Drop a half-built application and release its UDP port."""
+        try:
+            if self._app is not None:
+                self._app.close()
+        except Exception:
+            _LOGGER.debug("Error closing app during connect cleanup", exc_info=True)
+        self._app = None
 
     def _set_broadcast_address(self) -> None:
         """Give an app bound to 0.0.0.0 the subnet broadcast of the interface.
@@ -1803,6 +1832,15 @@ class BACnetClient:
             # read_property may also RETURN an error object instead of raising
             if isinstance(result, ErrorRejectAbortNack):
                 return None
+            # ...or a marker string when it cannot decode what the device sent
+            if _library_has_no_type(result):
+                _LOGGER.debug(
+                    "No value for %s of %s: BACpypes3 answered %s",
+                    prop_name,
+                    oid,
+                    result,
+                )
+                return None
             return result
         except TimeoutError:
             return None
@@ -1888,6 +1926,11 @@ class BACnetClient:
             raise BACnetPropertyError(str(exc)) from exc
         if isinstance(result, ErrorRejectAbortNack):
             raise BACnetPropertyError(str(result))
+        if _library_has_no_type(result):
+            raise BACnetPropertyError(
+                f"BACpypes3 cannot decode {property_name} of this object type "
+                f"({result}); the device answered, but the value is unreadable"
+            )
         return _property_to_json(result)
 
     async def read_trend_log(
@@ -1935,6 +1978,10 @@ class BACnetClient:
             raise BACnetPropertyError(str(exc)) from exc
         if isinstance(result, ErrorRejectAbortNack):
             raise BACnetPropertyError(str(result))
+        if _library_has_no_type(result):
+            raise BACnetPropertyError(
+                f"BACpypes3 cannot decode the log buffer of this device ({result})"
+            )
         if not isinstance(result, list):
             raise BACnetPropertyError(f"unexpected answer: {result!r}")
         records = [r for r in map(_trend_record, result) if r is not None]
@@ -2367,6 +2414,21 @@ class BACnetClient:
             if isinstance(result, ErrorRejectAbortNack):
                 _LOGGER.error(
                     "Write rejected by device for %s:%d.%s = %s: %s",
+                    type_str,
+                    instance,
+                    property_name,
+                    value,
+                    result,
+                )
+                return False
+
+            # BACpypes3 gives up before building a request when its vendor table
+            # has no type for the property, and says so with a marker string.
+            if _library_has_no_type(result):
+                _LOGGER.error(
+                    "Write for %s:%d.%s = %s was not sent: BACpypes3 has no type "
+                    "for that property (%s). A proprietary property needs a "
+                    "vendor definition BACpypes3 does not ship.",
                     type_str,
                     instance,
                     property_name,

@@ -535,8 +535,7 @@ class TestWriteRefreshesOnlyThatObject:
 class TestWriteTarget:
     """Per-object write target (#236): priority N, Relinquish_Default, or default."""
 
-    def _set(self, target, value=24.0):
-        import asyncio
+    def _entity(self, target):
         from unittest.mock import AsyncMock, MagicMock
 
         obj = {
@@ -554,6 +553,12 @@ class TestWriteTarget:
         entity.coordinator.client = client
         entity.coordinator.async_refresh_object = AsyncMock()
         entity.coordinator.async_refresh_properties = AsyncMock()
+        return entity, obj, client
+
+    def _set(self, target, value=24.0):
+        import asyncio
+
+        entity, _obj, client = self._entity(target)
         asyncio.run(entity.async_set_native_value(value))
         return client
 
@@ -575,6 +580,37 @@ class TestWriteTarget:
         kw = client.write_property.await_args.kwargs
         assert kw["property_name"] == "presentValue"
         assert kw["priority"] == 16
+
+    def test_relinquish_default_rereads_the_present_value_too(self):
+        """The entity's state comes from presentValue, and a device with no
+        command in any priority slot adopts the new default at once — reading
+        back only relinquishDefault left the old number on screen until the
+        next poll."""
+        import asyncio
+
+        entity, obj, _client = self._entity("relinquish-default")
+        asyncio.run(entity.async_set_native_value(24.0))
+
+        entity.coordinator.async_refresh_properties.assert_awaited_once_with(
+            obj, ["relinquishDefault", "presentValue", "statusFlags"]
+        )
+
+    def test_other_property_write_rereads_only_that_property(self):
+        """A covIncrement write must not drag presentValue into the read."""
+        import asyncio
+
+        from custom_components.bacnet.entity import async_write_object_value
+
+        entity, obj, _client = self._entity(None)
+        asyncio.run(
+            async_write_object_value(
+                entity.coordinator, obj, 0.5, property_name="covIncrement"
+            )
+        )
+
+        entity.coordinator.async_refresh_properties.assert_awaited_once_with(
+            obj, ["covIncrement"]
+        )
 
 
 class TestSensorPrecision:
