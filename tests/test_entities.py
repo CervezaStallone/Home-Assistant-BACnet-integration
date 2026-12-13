@@ -290,6 +290,16 @@ class TestNumberNativeValue:
         assert entity._attr_native_min_value == 2700
         assert entity._attr_native_max_value == 6500
 
+    def test_large_analog_keeps_full_precision(self):
+        obj = {
+            "object_type": 46,
+            "instance": 1,
+            "commandable": True,
+            "object_name": "LAV",
+        }
+        entity = _number(obj, {"46:1": {"presentValue": 123456789.5}})
+        assert entity.native_value == 123456789.5
+
 
 class TestLightingSensorValues:
     def test_color_state_is_coordinates(self):
@@ -322,6 +332,16 @@ class TestLightingSensorValues:
         }
         entity = _sensor(obj, {"53:1": {"presentValue": 80.5}})
         assert entity.native_value == 80.5
+
+    def test_large_analog_keeps_full_precision(self):
+        obj = {
+            "object_type": 46,
+            "instance": 1,
+            "commandable": False,
+            "object_name": "LAV",
+        }
+        entity = _sensor(obj, {"46:1": {"presentValue": 123456789.5}})
+        assert entity.native_value == 123456789.5
 
 
 # ---------------------------------------------------------------------------
@@ -666,6 +686,21 @@ class TestSensorStateClass:
         sensor = self._sensor("kilowatt-hours", "none")
         assert sensor._attr_state_class is None
         assert sensor._attr_device_class == "energy"
+
+    @pytest.mark.parametrize("object_type", [45, 46, 48, 12, 24, 31, 60])
+    def test_new_numeric_sensors_are_measurements(self, object_type):
+        from custom_components.bacnet.sensor import BACnetSensor
+
+        obj = {"object_type": object_type, "instance": 1, "object_name": "N"}
+        sensor = BACnetSensor(_make_coordinator({}), _make_entry(), obj)
+        assert sensor._attr_state_class == "measurement"
+
+    def test_accumulator_is_a_meter(self):
+        from custom_components.bacnet.sensor import BACnetSensor
+
+        obj = {"object_type": 23, "instance": 1, "object_name": "ACC"}
+        sensor = BACnetSensor(_make_coordinator({}), _make_entry(), obj)
+        assert sensor._attr_state_class == "total_increasing"
 
     def test_override_the_device_class_rejects_drops_the_device_class(self):
         sensor = self._sensor("degrees-celsius", "total")

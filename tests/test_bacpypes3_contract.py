@@ -19,11 +19,14 @@ import pytest
 from bacpypes3.app import Application
 from bacpypes3.appservice import ClientSSM, ServerSSM
 from bacpypes3.argparse import SimpleArgumentParser
+from bacpypes3.basetypes import ChannelValue
 from bacpypes3.local.analog import AnalogValueObjectCmd
+from bacpypes3.object import ChannelObject
 from bacpypes3.pdu import Address
-from bacpypes3.primitivedata import ObjectIdentifier
+from bacpypes3.primitivedata import ObjectIdentifier, Real
 
 from custom_components.bacnet.bacnet_client import BACnetClient
+from custom_components.bacnet.const import OBJECT_TYPE_CHANNEL
 
 
 def _free_port() -> int:
@@ -221,6 +224,50 @@ def test_failed_renewal_ends_the_subscription():
             await _until(lambda: not client.cov_subscription_active(sub_key))
 
     asyncio.run(run())
+
+
+def test_channel_write_sends_a_channel_value():
+    """presentValue is ChannelValue. A bare Real raises TypeError on cast."""
+
+    async def run():
+        port = _free_port()
+        args = SimpleArgumentParser().parse_args(
+            ["--address", f"127.0.0.1:{port}", "--instance", "4001", "--name", "sim"]
+        )
+        device = Application.from_args(args)
+        channel = ChannelObject(
+            objectIdentifier=("channel", 1),
+            objectName="Lights",
+            presentValue=ChannelValue(real=Real(0.0)),
+            statusFlags=[False] * 4,
+            outOfService=False,
+        )
+        device.add_object(channel)
+        client = BACnetClient(local_ip="127.0.0.1", local_port=_free_port())
+        await client.connect()
+        try:
+            ok = await client.write_property(
+                device_address=f"127.0.0.1:{port}",
+                object_type=OBJECT_TYPE_CHANNEL,
+                instance=1,
+                property_name="presentValue",
+                value=40,
+                commandable=True,
+            )
+            read = await client._app.read_property(
+                Address(f"127.0.0.1:{port}"),
+                ObjectIdentifier("channel,1"),
+                "present-value",
+            )
+            return ok, read
+        finally:
+            await client.disconnect(graceful=False)
+            device.close()
+
+    ok, read = asyncio.run(run())
+    assert ok is True
+    assert isinstance(read, ChannelValue)
+    assert float(read.real) == 40.0
 
 
 def test_foreign_app_can_be_unregistered():

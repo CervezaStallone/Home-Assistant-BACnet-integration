@@ -23,6 +23,7 @@ from .const import (
     BACNET_UNITS,
     OBJECT_TYPE_COLOR_TEMPERATURE,
     OBJECT_TYPE_INTEGER_VALUE,
+    OBJECT_TYPE_LARGE_ANALOG_VALUE,
     OBJECT_TYPE_LIGHTING_OUTPUT,
     OBJECT_TYPE_MULTI_STATE_INPUT,
     OBJECT_TYPE_MULTI_STATE_OUTPUT,
@@ -131,6 +132,10 @@ class BACnetNumber(BACnetEntity, NumberEntity):
         if value is None:
             return None
         try:
+            # Double keeps every digit. .7g is for REAL and turns
+            # 123456789.5 into 123456800.
+            if self.object_type == OBJECT_TYPE_LARGE_ANALOG_VALUE:
+                return float(value)
             # BACnet REAL is float32: keep its ~7 significant digits and
             # drop the float64 conversion noise (1.43999993801117).
             return float(f"{float(value):.7g}")

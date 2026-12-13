@@ -498,6 +498,37 @@ def _time_from_json(data: Any) -> Time:
     return Time(tuple(255 if part == "*" else int(part) for part in parts))
 
 
+def _whole_number(value: Any) -> int:
+    """Integer or Unsigned write. int(37.5) would store 37."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{value!r} is not a whole number") from exc
+    if not math.isfinite(number) or not number.is_integer():
+        raise ValueError(f"{value!r} is not a whole number")
+    return int(number)
+
+
+def _format_datetime(value: DateTime) -> str:
+    """Date and time without the weekday that str(Date) appends.
+
+    str(Date) is ``2026-12-13 sun``. Unspecified fields (255) stay ``*``.
+    """
+    year, month, day, _day_of_week = value.date
+    hour, minute, second, hundredth = value.time
+
+    def part(number: int, width: int) -> str:
+        if number == 255:
+            return "*"
+        return f"{int(number):0{width}d}"
+
+    year_text = "*" if year == 255 else f"{int(year) + 1900:04d}"
+    return (
+        f"{year_text}-{part(month, 2)}-{part(day, 2)}"
+        f"T{part(hour, 2)}:{part(minute, 2)}:{part(second, 2)}.{part(hundredth, 2)}"
+    )
+
+
 def _atomic_unwrap(value: Any) -> Any:
     """Unwrap AnyAtomic; Null and missing both become None."""
     if isinstance(value, AnyAtomic):
@@ -2376,11 +2407,14 @@ class BACnetClient:
         # Convert None -> Null for relinquish
         if value is None:
             bacnet_value = Null(())  # Null() returns the class, not a value
-        elif property_name == "presentValue":
-            bacnet_value = self._python_to_bacnet_value(value, object_type)
         else:
             try:
-                bacnet_value = self._value_for_property(type_str, property_name, value)
+                if property_name == "presentValue":
+                    bacnet_value = self._python_to_bacnet_value(value, object_type)
+                else:
+                    bacnet_value = self._value_for_property(
+                        type_str, property_name, value
+                    )
             except (TypeError, ValueError) as exc:
                 raise BACnetPropertyError(
                     f"{value!r} is not a valid value for {property_name}"
@@ -3382,7 +3416,7 @@ class BACnetClient:
         if isinstance(value, int):
             return int(value)
         if isinstance(value, DateTime):
-            return f"{value.date}T{value.time}"
+            return _format_datetime(value)
         if isinstance(value, bytes):
             return value.hex()
         if isinstance(value, str):
@@ -3392,10 +3426,13 @@ class BACnetClient:
         if isinstance(value, XYColor):
             return f"{float(value.xCoordinate):.7g},{float(value.yCoordinate):.7g}"
         # BACnetChannelValue (135-2024 §12.53.5): one chosen alternative.
+        # lightingCommand and colorCommand are sequences; str() is an object repr.
         if isinstance(value, ChannelValue):
             choice = value._choice
             if not choice:
                 return None
+            if choice in {"lightingCommand", "colorCommand"}:
+                return choice
             return BACnetClient._coerce_value(getattr(value, choice))
         # Generic fallback
         return str(value)
@@ -3457,16 +3494,19 @@ class BACnetClient:
             OBJECT_TYPE_LOOP,
             OBJECT_TYPE_PULSE_CONVERTER,
             OBJECT_TYPE_STAGING,
-            # BACnetChannelValue real alternative (135-2024 §12.53.5).
-            OBJECT_TYPE_CHANNEL,
         }:
             return Real(float(value))
+
+        # BACnetChannelValue real alternative (135-2024 §12.53.5).
+        # A bare Real fails the property cast: ChannelValue expects a choice.
+        if object_type == OBJECT_TYPE_CHANNEL:
+            return ChannelValue(real=Real(float(value)))
 
         if object_type == OBJECT_TYPE_LARGE_ANALOG_VALUE:
             return Double(float(value))
 
         if object_type == OBJECT_TYPE_INTEGER_VALUE:
-            return Integer(int(value))
+            return Integer(_whole_number(value))
 
         if object_type in {
             OBJECT_TYPE_BINARY_INPUT,
@@ -3490,7 +3530,7 @@ class BACnetClient:
             OBJECT_TYPE_ACCUMULATOR,
             OBJECT_TYPE_POSITIVE_INTEGER_VALUE,
         }:
-            return Unsigned(int(value))
+            return Unsigned(_whole_number(value))
 
         # Generic fallback
         return Real(float(value))

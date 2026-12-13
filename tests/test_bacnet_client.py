@@ -168,15 +168,19 @@ class TestCoerceValue:
 
     @bacpypes3_required
     def test_named_enumeration_keeps_its_name(self):
-        from bacpypes3.basetypes import BinaryLightingPV, LifeSafetyState
+        from bacpypes3.basetypes import (
+            BinaryLightingPV,
+            ChannelValue,
+            LifeSafetyState,
+        )
 
         assert BACnetClient._coerce_value(LifeSafetyState("alarm")) == "alarm"
         assert BACnetClient._coerce_value(Enumerated(1)) == 1
         assert BACnetClient._coerce_value(BinaryLightingPV("on")) == 1
         assert BACnetClient._coerce_value(BinaryLightingPV("off")) == 0
         written = BACnetClient._python_to_bacnet_value(40, 53)
-        assert isinstance(written, Real)
-        assert float(written) == 40.0
+        assert isinstance(written, ChannelValue)
+        assert float(written.real) == 40.0
 
     def test_blinkt_types_are_imported(self):
         """Device 86044 (apps/blinkt) has only these; dropping them empties the picker."""
@@ -196,7 +200,7 @@ class TestCoerceValue:
 
     @bacpypes3_required
     def test_channel_value_unwraps_the_choice(self):
-        from bacpypes3.basetypes import ChannelValue, XYColor
+        from bacpypes3.basetypes import ChannelValue, LightingCommand, XYColor
         from bacpypes3.primitivedata import Real
 
         assert BACnetClient._coerce_value(ChannelValue(real=Real(80))) == 80.0
@@ -204,6 +208,28 @@ class TestCoerceValue:
             xycolor=XYColor(xCoordinate=Real(0.4), yCoordinate=Real(0.5))
         )
         assert BACnetClient._coerce_value(color) == "0.4,0.5"
+        command = ChannelValue(lightingCommand=LightingCommand(operation="stop"))
+        assert BACnetClient._coerce_value(command) == "lightingCommand"
+
+    @bacpypes3_required
+    def test_datetime_omits_the_weekday(self):
+        import datetime
+
+        from bacpypes3.basetypes import DateTime
+        from bacpypes3.primitivedata import Date, Time
+
+        value = DateTime(
+            date=Date(datetime.date(2026, 12, 13)),
+            time=Time((12, 8, 0, 0)),
+        )
+        assert BACnetClient._coerce_value(value) == "2026-12-13T12:08:00.00"
+
+    @bacpypes3_required
+    def test_integer_value_rejects_a_fraction(self):
+        with pytest.raises(ValueError, match="whole number"):
+            BACnetClient._python_to_bacnet_value(37.5, 45)
+        written = BACnetClient._python_to_bacnet_value(37, 45)
+        assert int(written) == 37
 
     @bacpypes3_required
     def test_lighting_and_color_temperature_write_types(self):

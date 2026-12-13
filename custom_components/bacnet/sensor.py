@@ -31,12 +31,19 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import (
     BACNET_UNITS,
     DOMAIN,
+    OBJECT_TYPE_ACCUMULATOR,
     OBJECT_TYPE_ANALOG_INPUT,
     OBJECT_TYPE_ANALOG_OUTPUT,
     OBJECT_TYPE_ANALOG_VALUE,
     OBJECT_TYPE_COLOR_TEMPERATURE,
+    OBJECT_TYPE_INTEGER_VALUE,
+    OBJECT_TYPE_LARGE_ANALOG_VALUE,
     OBJECT_TYPE_LIGHTING_OUTPUT,
+    OBJECT_TYPE_LOOP,
+    OBJECT_TYPE_POSITIVE_INTEGER_VALUE,
+    OBJECT_TYPE_PULSE_CONVERTER,
     OBJECT_TYPE_SCHEDULE,
+    OBJECT_TYPE_STAGING,
     OBJECT_TYPE_TIMER,
     OBJECT_TYPE_TREND_LOG,
     STATE_CLASS_NONE,
@@ -46,6 +53,33 @@ from .entity import BACnetEntity, bacnet_device_info
 from .property_entity import property_entities
 
 _LOGGER = logging.getLogger(__name__)
+
+# Numeric present values. Long-term statistics need a state class.
+# Accumulator counts up; the others are measurements unless the unit
+# (energy, volume) only allows a meter.
+_NUMERIC_SENSOR_TYPES = frozenset(
+    {
+        OBJECT_TYPE_ANALOG_INPUT,
+        OBJECT_TYPE_ANALOG_OUTPUT,
+        OBJECT_TYPE_ANALOG_VALUE,
+        OBJECT_TYPE_INTEGER_VALUE,
+        OBJECT_TYPE_LARGE_ANALOG_VALUE,
+        OBJECT_TYPE_POSITIVE_INTEGER_VALUE,
+        OBJECT_TYPE_PULSE_CONVERTER,
+        OBJECT_TYPE_LOOP,
+        OBJECT_TYPE_STAGING,
+        OBJECT_TYPE_TIMER,
+        OBJECT_TYPE_ACCUMULATOR,
+    }
+)
+
+_ANALOG_DISPLAY_TYPES = frozenset(
+    {
+        OBJECT_TYPE_ANALOG_INPUT,
+        OBJECT_TYPE_ANALOG_OUTPUT,
+        OBJECT_TYPE_ANALOG_VALUE,
+    }
+)
 
 # Meter device classes and their variant for a stored amount, the one HA
 # allows state class measurement for.
@@ -139,21 +173,22 @@ class BACnetSensor(BACnetEntity, SensorEntity):
             SensorDeviceClass(device_class) if device_class else None
         )
 
-        # Analog types get a state class for statistics support: measurement,
-        # or total_increasing for meters (energy, volume), where HA doesn't
-        # allow measurement (issue #137). The options can override it.
-        if obj["object_type"] in {
-            OBJECT_TYPE_ANALOG_INPUT,
-            OBJECT_TYPE_ANALOG_OUTPUT,
-            OBJECT_TYPE_ANALOG_VALUE,
-        }:
+        # Numeric types get a state class for statistics support: measurement,
+        # or total_increasing for an accumulator and for meters (energy,
+        # volume), where HA doesn't allow measurement (issue #137). The
+        # options can override it.
+        if obj["object_type"] in _NUMERIC_SENSOR_TYPES:
             allowed = DEVICE_CLASS_STATE_CLASSES.get(self._attr_device_class)
             state_class = coordinator.state_classes.get(self._obj_key)
             if state_class is None:
+                if obj["object_type"] == OBJECT_TYPE_ACCUMULATOR:
+                    preferred = SensorStateClass.TOTAL_INCREASING
+                    fallback = SensorStateClass.MEASUREMENT
+                else:
+                    preferred = SensorStateClass.MEASUREMENT
+                    fallback = SensorStateClass.TOTAL_INCREASING
                 state_class = (
-                    SensorStateClass.MEASUREMENT
-                    if allowed is None or SensorStateClass.MEASUREMENT in allowed
-                    else SensorStateClass.TOTAL_INCREASING
+                    preferred if allowed is None or preferred in allowed else fallback
                 )
             elif state_class == STATE_CLASS_NONE:
                 state_class = None
@@ -163,9 +198,10 @@ class BACnetSensor(BACnetEntity, SensorEntity):
                 # the device class; the unit stays.
                 self._attr_device_class = _STORED_AMOUNT.get(self._attr_device_class)
             self._attr_state_class = state_class
-            # Display hint only — the state keeps full precision (user can
-            # change it per entity in the UI).
-            self._attr_suggested_display_precision = 2
+            if obj["object_type"] in _ANALOG_DISPLAY_TYPES:
+                # Display hint only — the state keeps full precision (user can
+                # change it per entity in the UI).
+                self._attr_suggested_display_precision = 2
 
     @property
     def native_value(self) -> float | int | str | None:
@@ -188,6 +224,13 @@ class BACnetSensor(BACnetEntity, SensorEntity):
         if self.object_type == OBJECT_TYPE_SCHEDULE:
             # A schedule's value can be any primitive type (real, enumerated…)
             return float(f"{value:.7g}") if isinstance(value, float) else value
+        # Double keeps every digit. .7g is for REAL and turns
+        # 123456789.5 into 123456800.
+        if self.object_type == OBJECT_TYPE_LARGE_ANALOG_VALUE:
+            try:
+                return float(value)
+            except (ValueError, TypeError):
+                return None
         # Channel values may be Real; color is already "x,y" text.
         if isinstance(value, float):
             return float(f"{float(value):.7g}")
