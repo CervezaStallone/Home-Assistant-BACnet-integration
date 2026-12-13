@@ -459,6 +459,39 @@ class TestClimateOffAfterRelinquish:
         asyncio.run(entity.async_set_temperature(temperature=21.0))
         assert entity.hvac_mode == HVACMode.HEAT
 
+    def test_set_temperature_renders_heat_in_the_post_write_refresh(self):
+        import asyncio
+        from unittest.mock import AsyncMock
+
+        from custom_components.bacnet.climate import HVACMode
+
+        entity = _climate_with_client({"2:1": {"presentValue": 18.0}})
+        asyncio.run(entity.async_set_hvac_mode(HVACMode.OFF))
+        # The refresh after the write is what writes the state to Home Assistant.
+        rendered = []
+        entity.coordinator.async_refresh_object = AsyncMock(
+            side_effect=lambda obj: rendered.append(entity.hvac_mode)
+        )
+        asyncio.run(entity.async_set_temperature(temperature=21.0))
+        assert rendered == [HVACMode.HEAT]
+
+    def test_failed_set_temperature_stays_off(self):
+        import asyncio
+        from unittest.mock import AsyncMock
+
+        import pytest
+
+        from custom_components.bacnet.climate import HVACMode
+
+        entity = _climate_with_client({"2:1": {"presentValue": 18.0}})
+        asyncio.run(entity.async_set_hvac_mode(HVACMode.OFF))
+        entity.coordinator.client.write_property = AsyncMock(
+            side_effect=RuntimeError("no answer")
+        )
+        with pytest.raises(RuntimeError):
+            asyncio.run(entity.async_set_temperature(temperature=21.0))
+        assert entity.hvac_mode == HVACMode.OFF
+
 
 class TestEntityRegistersObjectListener:
     def test_added_entity_listens_to_its_own_object(self):
