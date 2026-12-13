@@ -79,7 +79,10 @@ def _same(old: Any, new: Any) -> bool:
 
 
 # What a Trend Log entity shows: the number of records, and whether it logs.
-TREND_LOG_PROPERTIES = ("recordCount", "logEnable")
+# A Trend Log's switch is the standard property Enable (133); there is no
+# "logEnable", and BACpypes3 refuses a name it does not know while building
+# the request, which failed the whole poll of the object.
+TREND_LOG_PROPERTIES = ("recordCount", "enable")
 
 # COV subscription lifetime.  BACpypes3's change_of_value() context manager
 # automatically renews the subscription before it expires.  Each subscription
@@ -196,6 +199,12 @@ class BACnetCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # notification refreshes only the entity it concerns.
         self._object_listeners: dict[str, set[Callable[[], None]]] = {}
 
+        # Values that reached self.data while a poll was running (a COV push,
+        # or the read-back after a write): they are newer than what that poll
+        # read, so the poll's result must not bury them. None while no poll is
+        # in flight — updates outside a poll need no bookkeeping.
+        self._updates_during_poll: dict[str, dict[str, Any]] | None = None
+
         # Outage-recovery state (issue #18).
         # _consecutive_failures counts polls in a row that returned no usable
         # data.  At MAX_SILENT_FAILURES we raise UpdateFailed so HA surfaces
@@ -278,6 +287,16 @@ class BACnetCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             UpdateFailed: when the device has been unreachable for
                           MAX_SILENT_FAILURES consecutive polls.
         """
+        # From here on, record what reaches self.data while this poll runs, so
+        # the result below can't bury a value that is newer than what it read.
+        self._updates_during_poll = {}
+        try:
+            return await self._poll_cycle()
+        finally:
+            self._updates_during_poll = None
+
+    async def _poll_cycle(self) -> dict[str, Any]:
+        """One poll: read every value object, then account for the result."""
         # Use existing data as base (COV may have already pushed updates)
         data: dict[str, Any] = dict(self.data) if self.data else {}
 
@@ -299,9 +318,6 @@ class BACnetCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 property_names=["presentValue", "statusFlags"],
                 device_id=self.entry.data.get("device_id") if self.entry else None,
             )
-            # Merge rather than replace, so extra properties survive.
-            for obj_key, values in polled.items():
-                data[obj_key] = {**data.get(obj_key, {}), **values}
         except Exception as exc:  # noqa: BLE001
             _LOGGER.warning("Batch poll failed: %s — keeping stale data", exc)
             polled = None
@@ -316,6 +332,13 @@ class BACnetCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # responding — even when poll_objects() returned without raising,
         # BACpypes3 timeouts surface as None values rather than exceptions.
         if self._poll_yielded_data(polled):
+            # Merge rather than replace, so extra properties survive. Only a
+            # poll that read something is merged: a timeout gives every object
+            # presentValue None instead of raising, and merging those would
+            # blank every entity for a cycle (and keep a climate "off" across
+            # a restart) while _handle_poll_failure promises stale data.
+            for obj_key, values in (polled or {}).items():
+                data[obj_key] = {**data.get(obj_key, {}), **values}
             self._consecutive_failures = 0
             self.last_successful_poll = datetime.now(UTC)
             if self._outage_issue_raised:
@@ -353,6 +376,12 @@ class BACnetCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 )
         else:
             await self._handle_poll_failure()
+
+        # A COV notification or the read-back after a write that landed while
+        # this poll ran is newer than what the poll read, and self.data is
+        # about to be replaced by what we return here. Let those values win.
+        for obj_key, values in (self._updates_during_poll or {}).items():
+            data[obj_key] = {**data.get(obj_key, {}), **values}
 
         return data
 
@@ -954,6 +983,11 @@ class BACnetCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             **(self.data or {}),
             obj_key: {**(self.data or {}).get(obj_key, {}), **values},
         }
+        if self._updates_during_poll is not None:
+            self._updates_during_poll[obj_key] = {
+                **self._updates_during_poll.get(obj_key, {}),
+                **values,
+            }
         for update_callback in list(self._object_listeners.get(obj_key, ())):
             update_callback()
 
@@ -983,7 +1017,14 @@ class BACnetCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_refresh_properties(
         self, obj: dict[str, Any], properties: list[str]
     ) -> None:
-        """Re-read some properties of one object after writing one of them."""
+        """Re-read some properties of one object after writing one of them.
+
+        In a read-back, None never means "the value is gone" — a timeout
+        surfaces as None instead of an error — so a None is dropped rather
+        than stored over what we know. A read that yielded nothing at all
+        falls back to a regular (debounced) refresh, as async_refresh_object
+        does, so a flaky read never leaves a stale state behind.
+        """
         obj_key = f"{obj['object_type']}:{obj['instance']}"
         try:
             polled = await self.client.poll_objects(
@@ -994,9 +1035,17 @@ class BACnetCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
         except Exception as exc:  # noqa: BLE001
             _LOGGER.debug("Post-write read failed for %s: %s", obj_key, exc)
+            polled = None
+
+        values = {
+            prop: value
+            for prop, value in (((polled or {}).get(obj_key)) or {}).items()
+            if value is not None
+        }
+        if not values:
+            await self.async_request_refresh()
             return
-        if obj_key in polled:
-            self._merge_object_data(obj_key, polled[obj_key])
+        self._merge_object_data(obj_key, values)
 
     @callback
     def async_add_object_listener(

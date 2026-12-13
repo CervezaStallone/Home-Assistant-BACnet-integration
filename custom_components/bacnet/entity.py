@@ -71,12 +71,19 @@ async def async_write_object_value(
     an error instead of silently keeping the old state.
     """
     client = coordinator.client
+    # A priority the caller spelled out is sent even when this object's
+    # commandability was never probed (an object reached by device + object_type
+    # that isn't imported): the caller asking for a priority is a better guess
+    # than "not commandable". A probed object keeps its answer.
+    commandable = obj.get("commandable", False) or bool(
+        priority is not None and obj.get("commandable_unknown")
+    )
     target = {
         "device_address": coordinator.device_address,
         "object_type": obj["object_type"],
         "instance": obj["instance"],
         "priority": priority or coordinator.write_priority,
-        "commandable": obj.get("commandable", False),
+        "commandable": commandable,
     }
     try:
         if value is None:
@@ -102,7 +109,13 @@ async def async_write_object_value(
     if property_name == "presentValue":
         await coordinator.async_refresh_object(obj)
     else:
-        await coordinator.async_refresh_properties(obj, [property_name])
+        properties = [property_name]
+        if property_name == "relinquishDefault":
+            # With no command in any priority slot the device falls back to its
+            # Relinquish_Default at once, so presentValue — the entity's state —
+            # follows the write. Read it in the same round-trip (#236).
+            properties += ["presentValue", "statusFlags"]
+        await coordinator.async_refresh_properties(obj, properties)
 
 
 class BACnetEntity(CoordinatorEntity[BACnetCoordinator]):

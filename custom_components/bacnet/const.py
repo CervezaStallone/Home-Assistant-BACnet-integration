@@ -90,6 +90,10 @@ METER_TYPE_CHOICES = [STATE_CLASS_AUTO, "water", "gas"]
 # ---------------------------------------------------------------------------
 DEFAULT_PORT = 47808  # 0xBAC0 — standard BACnet/IP port
 DEFAULT_BBMD_TTL = 900  # seconds (15 min)
+# Register-Foreign-Device carries the TTL in two bytes, and BACpypes3 refuses
+# a TTL of zero or less, so these are the bounds the device can be told.
+MIN_BBMD_TTL = 1  # seconds
+MAX_BBMD_TTL = 65535  # seconds (16-bit field, ASHRAE 135 Annex J.2.5)
 DEFAULT_POLLING_INTERVAL = 30  # seconds
 # Polling always runs (COV only adds faster updates in between), so a very
 # short interval loads every device and the network for little gain.

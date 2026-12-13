@@ -1541,6 +1541,60 @@ class TestRefreshSingleObject:
         assert coord.data["0:1"]["presentValue"] == 1.0
 
 
+class TestRefreshProperties:
+    """The read-back after writing another property. A timeout surfaces as
+    None rather than an error, and None here never means "the value is gone"."""
+
+    def _coord(self, polled, raises=False):
+        from unittest.mock import AsyncMock
+
+        coord = _make_coordinator()
+        coord.data = {"0:1": {"presentValue": 20.0, "covIncrement": 0.5}}
+        coord.client.poll_objects = AsyncMock(
+            side_effect=TimeoutError("no answer") if raises else None,
+            return_value=polled,
+        )
+        coord.async_request_refresh = AsyncMock()
+        return coord
+
+    def _run(self, coord, properties):
+        import asyncio
+
+        asyncio.run(
+            coord.async_refresh_properties(
+                {"object_type": 0, "instance": 1}, properties
+            )
+        )
+
+    def test_values_that_came_back_are_stored(self):
+        coord = self._coord({"0:1": {"covIncrement": 1.0, "presentValue": 24.0}})
+        self._run(coord, ["covIncrement", "presentValue"])
+        assert coord.data["0:1"]["covIncrement"] == 1.0
+        assert coord.data["0:1"]["presentValue"] == 24.0
+        coord.async_request_refresh.assert_not_awaited()
+
+    def test_a_property_that_did_not_come_back_keeps_its_value(self):
+        """Half an answer: what was read is stored, the rest is left alone —
+        storing None would show the entity as unknown until the next poll."""
+        coord = self._coord({"0:1": {"covIncrement": 1.0, "presentValue": None}})
+        self._run(coord, ["covIncrement", "presentValue"])
+        assert coord.data["0:1"]["covIncrement"] == 1.0
+        assert coord.data["0:1"]["presentValue"] == 20.0
+        coord.async_request_refresh.assert_not_awaited()
+
+    def test_an_empty_answer_falls_back_to_a_full_refresh(self):
+        coord = self._coord({"0:1": {"covIncrement": None, "presentValue": None}})
+        self._run(coord, ["covIncrement", "presentValue"])
+        assert coord.data["0:1"] == {"presentValue": 20.0, "covIncrement": 0.5}
+        coord.async_request_refresh.assert_awaited_once()
+
+    def test_a_failed_read_falls_back_to_a_full_refresh(self):
+        coord = self._coord(None, raises=True)
+        self._run(coord, ["covIncrement"])
+        assert coord.data["0:1"]["covIncrement"] == 0.5
+        coord.async_request_refresh.assert_awaited_once()
+
+
 def test_metadata_sweep_keeps_values_the_device_did_not_return():
     """Issue #62 (second log): when stateText or minPresValue didn't come
     back, they became None — a "change" that reloaded the entry — and the
@@ -1616,3 +1670,146 @@ def test_cov_lifetimes_are_spread_so_renewals_do_not_all_come_due_at_once():
     assert len(lifetimes) == 50
     assert all(COV_LIFETIME_SECONDS <= t < 2 * COV_LIFETIME_SECONDS for t in lifetimes)
     assert len(set(lifetimes)) > 10
+
+
+# ---------------------------------------------------------------------------
+# A poll must not throw away values it did not read
+# ---------------------------------------------------------------------------
+
+
+class TestPollKeepsValuesItDidNotRead:
+    """poll_objects() answers {"presentValue": None} per object on a timeout
+    instead of raising, and the result of a poll replaces self.data wholesale.
+    Both can bury a value the poll never read."""
+
+    def _coord(self):
+        from unittest.mock import AsyncMock
+
+        coord = _make_coordinator(
+            objects=[
+                {"object_type": 0, "instance": 1},
+                {"object_type": 4, "instance": 2, "commandable": True},
+            ]
+        )
+        coord._setup_subscriptions = AsyncMock()
+        coord._refresh_alarms = AsyncMock()
+        coord._poll_extra_properties = AsyncMock()
+        coord._start_resubscribe = lambda: None
+        coord.data = {
+            "0:1": {"presentValue": 20.0, "statusFlags": [False] * 4},
+            "4:2": {"presentValue": 1, "statusFlags": [False] * 4},
+        }
+        return coord
+
+    def test_a_timed_out_poll_keeps_the_last_values(self):
+        """One lost answer used to show every sensor as unknown for a cycle —
+        and a climate restored as "off" stayed off (climate.py)."""
+        import asyncio
+        from unittest.mock import AsyncMock
+
+        coord = self._coord()
+        coord.client.poll_objects = AsyncMock(
+            return_value={
+                "0:1": {"presentValue": None, "statusFlags": None},
+                "4:2": {"presentValue": None, "statusFlags": None},
+            }
+        )
+
+        data = asyncio.run(coord._async_update_data())
+
+        assert data["0:1"]["presentValue"] == 20.0
+        assert data["4:2"]["presentValue"] == 1
+        assert coord._consecutive_failures == 1
+
+    def test_a_partial_answer_is_still_merged(self):
+        """A device that answers for one object and not the other is not an
+        outage; the object without an answer goes unavailable as before."""
+        import asyncio
+        from unittest.mock import AsyncMock
+
+        coord = self._coord()
+        coord.client.poll_objects = AsyncMock(
+            return_value={
+                "0:1": {"presentValue": 21.5, "statusFlags": [False] * 4},
+                "4:2": {"presentValue": None, "statusFlags": None},
+            }
+        )
+
+        data = asyncio.run(coord._async_update_data())
+
+        assert data["0:1"]["presentValue"] == 21.5
+        assert data["4:2"]["presentValue"] is None
+        assert coord._consecutive_failures == 0
+
+    def test_a_cov_push_during_the_poll_survives_it(self):
+        """The poll copies self.data at the start and returns that copy; a
+        notification that arrives meanwhile went into self.data, not the copy,
+        so a switch turned on mid-poll snapped back to off."""
+        import asyncio
+        from unittest.mock import AsyncMock
+
+        coord = self._coord()
+
+        async def _poll(**kwargs):
+            # arrives while the read is in flight
+            coord._handle_cov_notification("4:2", {"presentValue": 1})
+            return {
+                "0:1": {"presentValue": 21.5, "statusFlags": [False] * 4},
+                "4:2": {"presentValue": 0, "statusFlags": [False] * 4},
+            }
+
+        coord.data = {"4:2": {"presentValue": 0, "statusFlags": [False] * 4}}
+        coord.client.poll_objects = AsyncMock(side_effect=_poll)
+
+        data = asyncio.run(coord._async_update_data())
+
+        assert data["4:2"]["presentValue"] == 1
+        assert data["0:1"]["presentValue"] == 21.5
+
+    def test_a_write_read_back_during_the_poll_survives_it(self):
+        """async_refresh_object() after a write goes through the same path."""
+        import asyncio
+        from unittest.mock import AsyncMock
+
+        coord = self._coord()
+
+        async def _poll(**kwargs):
+            coord._merge_object_data("0:1", {"presentValue": 24.0})
+            return {"0:1": {"presentValue": 20.0, "statusFlags": [False] * 4}}
+
+        coord.client.poll_objects = AsyncMock(side_effect=_poll)
+
+        data = asyncio.run(coord._async_update_data())
+
+        assert data["0:1"]["presentValue"] == 24.0
+        # statusFlags, which no one pushed, still comes from the poll
+        assert data["0:1"]["statusFlags"] == [False] * 4
+
+    def test_an_update_between_polls_does_not_come_back(self):
+        """Only updates during a poll are replayed; a value from before it
+        must not overwrite what the poll just read."""
+        import asyncio
+        from unittest.mock import AsyncMock
+
+        coord = self._coord()
+        coord._handle_cov_notification("0:1", {"presentValue": 22.0})
+        coord.client.poll_objects = AsyncMock(
+            return_value={"0:1": {"presentValue": 23.0, "statusFlags": [False] * 4}}
+        )
+
+        data = asyncio.run(coord._async_update_data())
+
+        assert data["0:1"]["presentValue"] == 23.0
+
+    def test_bookkeeping_is_cleared_even_when_the_poll_raises(self):
+        import asyncio
+        from unittest.mock import AsyncMock
+
+        coord = self._coord()
+        coord._consecutive_failures = 2
+        coord.client.poll_objects = AsyncMock(return_value={})
+
+        UpdateFailed = _update_failed_type()
+        with pytest.raises(UpdateFailed):
+            asyncio.run(coord._async_update_data())
+        assert coord._updates_during_poll is None
