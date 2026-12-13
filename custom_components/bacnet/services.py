@@ -54,6 +54,7 @@ except ImportError:  # older Home Assistant (minimum supported: 2024.4)
 
 from .bacnet_client import (
     COMMANDABLE_TYPES,
+    POTENTIALLY_WRITABLE_TYPES,
     BACnetClient,
     BACnetPropertyError,
     ScheduleError,
@@ -269,11 +270,14 @@ def _device_targets(
             translation_domain=DOMAIN, translation_key="invalid_object"
         )
     # An object that isn't imported has no probed commandable flag; output
-    # objects always have a Priority Array.
+    # objects always have a Priority Array. For a Value object we cannot tell,
+    # so a priority the caller spelled out is still sent (see
+    # async_write_object_value).
     obj = {
         "object_type": object_type,
         "instance": call.data[ATTR_INSTANCE],
         "commandable": object_type in COMMANDABLE_TYPES,
+        "commandable_unknown": object_type in POTENTIALLY_WRITABLE_TYPES,
     }
     return [
         (
