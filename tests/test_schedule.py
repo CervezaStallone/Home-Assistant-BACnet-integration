@@ -136,6 +136,10 @@ class TestCodec:
     def test_time_accepts_short_form_and_yaml_sexagesimal(self):
         assert tuple(bc._time_from_json("6:30")) == (6, 30, 0, 0)
         assert tuple(bc._time_from_json(79200)) == (22, 0, 0, 0)
+        # Unquoted in YAML: 22:00 is read as 1320 and 8:30 as 510.
+        assert tuple(bc._time_from_json(1320)) == (22, 0, 0, 0)
+        assert tuple(bc._time_from_json(510)) == (8, 30, 0, 0)
+        assert tuple(bc._time_from_json(3600)) == (1, 0, 0, 0)
 
     def test_values_are_written_in_the_schedules_datatype(self):
         assert isinstance(bc._atomic_from_json(21, Real), Real)
