@@ -637,3 +637,25 @@ async def test_bbmd_ttl_bounds_in_reconfigure(hass: HomeAssistant) -> None:
                     "bbmd_ttl": ttl,
                 },
             )
+
+
+async def test_local_port_bounds_in_reconfigure(hass: HomeAssistant) -> None:
+    """Port 0 binds a different port at every start; above 65535 the bind
+    raises OverflowError. Neither value may reach connect()."""
+    entry = await _setup(hass)
+    from homeassistant.config_entries import SOURCE_RECONFIGURE
+
+    for port in (0, 65536):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_RECONFIGURE, "entry_id": entry.entry_id}
+        )
+        with pytest.raises(vol.Invalid):  # vol.Range rejects before the step runs
+            await hass.config_entries.flow.async_configure(
+                result["flow_id"],
+                {
+                    "local_ip": "",
+                    "local_port": port,
+                    "device_address": "192.168.1.77",
+                    "use_bbmd": False,
+                },
+            )

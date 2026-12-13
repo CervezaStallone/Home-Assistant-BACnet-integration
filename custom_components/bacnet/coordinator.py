@@ -1163,7 +1163,9 @@ class BACnetCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     await unsubscribe(sub_key)
                 except Exception as exc:  # noqa: BLE001
                     # One failure must not leave the rest subscribed.
-                    _LOGGER.debug("COV cancel failed for %s: %s", sub_key, exc)
+                    _LOGGER.debug(
+                        "COV cancel failed for %s: %s", mask_address(sub_key), exc
+                    )
 
         await asyncio.gather(
             *(

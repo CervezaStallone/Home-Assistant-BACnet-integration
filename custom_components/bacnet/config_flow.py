@@ -49,7 +49,9 @@ from .const import (
     LOCAL_DEVICE_INSTANCE_MAX,
     LOCAL_DEVICE_INSTANCE_MIN,
     MAX_BBMD_TTL,
+    MAX_LOCAL_PORT,
     MIN_BBMD_TTL,
+    MIN_LOCAL_PORT,
     SITE_URL,
 )
 from .helpers import async_local_interface, port_device_instance
@@ -66,6 +68,12 @@ _LOGGER = logging.getLogger(__name__)
 # zero or less, and the two-byte BVLL field truncates anything above 65535
 # (65536 would register with a TTL of 0).
 _BBMD_TTL = vol.All(vol.Coerce(int), vol.Range(min=MIN_BBMD_TTL, max=MAX_BBMD_TTL))
+# Port 0 lets the OS pick a different port at every start, so nothing can be
+# configured to reach us and no second entry ever shares the client; above
+# 65535 the bind raises OverflowError, which reads as "cannot connect".
+_LOCAL_PORT = vol.All(
+    vol.Coerce(int), vol.Range(min=MIN_LOCAL_PORT, max=MAX_LOCAL_PORT)
+)
 
 
 def _validate_ip(ip_string: str) -> bool:
@@ -292,7 +300,7 @@ class BACnetConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         schema = vol.Schema(
             {
                 vol.Optional(CONF_LOCAL_IP, default=""): str,
-                vol.Optional(CONF_LOCAL_PORT, default=DEFAULT_PORT): vol.Coerce(int),
+                vol.Optional(CONF_LOCAL_PORT, default=DEFAULT_PORT): _LOCAL_PORT,
                 vol.Optional(CONF_TARGET_ADDRESS, default=""): str,
                 vol.Optional(CONF_TARGET_DEVICE_ID, default=0): vol.Coerce(int),
                 vol.Optional(CONF_USE_BBMD, default=False): bool,
@@ -461,7 +469,7 @@ class BACnetConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             default=self._network_config.get(
                                 CONF_LOCAL_PORT, DEFAULT_PORT
                             ),
-                        ): vol.Coerce(int),
+                        ): _LOCAL_PORT,
                         vol.Optional(
                             CONF_TARGET_ADDRESS,
                             default=self._network_config.get(CONF_TARGET_ADDRESS, ""),
@@ -604,7 +612,7 @@ class BACnetConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     _LOGGER.debug(
                         "Reading object list from device %s at %s",
                         self._selected_device.get("device_id"),
-                        self._selected_device.get("address"),
+                        _mask_address(self._selected_device.get("address")),
                     )
                     self._discovered_objects = await self._client.read_object_list(
                         device_address=self._selected_device.get("address", ""),
@@ -748,7 +756,7 @@ class BACnetConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 ): str,
                 vol.Optional(
                     CONF_LOCAL_PORT, default=current.get(CONF_LOCAL_PORT, DEFAULT_PORT)
-                ): vol.Coerce(int),
+                ): _LOCAL_PORT,
                 vol.Required(
                     CONF_DEVICE_ADDRESS, default=current.get(CONF_DEVICE_ADDRESS, "")
                 ): str,
