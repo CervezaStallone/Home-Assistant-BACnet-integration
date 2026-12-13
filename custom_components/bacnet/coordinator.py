@@ -983,7 +983,14 @@ class BACnetCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_refresh_properties(
         self, obj: dict[str, Any], properties: list[str]
     ) -> None:
-        """Re-read some properties of one object after writing one of them."""
+        """Re-read some properties of one object after writing one of them.
+
+        In a read-back, None never means "the value is gone" — a timeout
+        surfaces as None instead of an error — so a None is dropped rather
+        than stored over what we know. A read that yielded nothing at all
+        falls back to a regular (debounced) refresh, as async_refresh_object
+        does, so a flaky read never leaves a stale state behind.
+        """
         obj_key = f"{obj['object_type']}:{obj['instance']}"
         try:
             polled = await self.client.poll_objects(
@@ -994,9 +1001,17 @@ class BACnetCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
         except Exception as exc:  # noqa: BLE001
             _LOGGER.debug("Post-write read failed for %s: %s", obj_key, exc)
+            polled = None
+
+        values = {
+            prop: value
+            for prop, value in (((polled or {}).get(obj_key)) or {}).items()
+            if value is not None
+        }
+        if not values:
+            await self.async_request_refresh()
             return
-        if obj_key in polled:
-            self._merge_object_data(obj_key, polled[obj_key])
+        self._merge_object_data(obj_key, values)
 
     @callback
     def async_add_object_listener(
