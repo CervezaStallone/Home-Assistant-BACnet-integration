@@ -1440,7 +1440,7 @@ class BACnetClient:
 
     async def _read_object_list_property(
         self, addr: Address, device_oid: ObjectIdentifier, device_address: str
-    ) -> list | None:
+    ) -> tuple[list | None, bool]:
         """Read the objectList property, with automatic fallback.
 
         Strategy:
@@ -1450,7 +1450,9 @@ class BACnetClient:
            (Clause 12.19): read objectList[0] for the array length, then
            read each element individually via objectList[1]…objectList[N].
 
-        Returns the list of object identifiers, or None on failure.
+        Returns the list of object identifiers (None on failure) and whether
+        it is complete: the element-by-element fallback skips an element it
+        cannot read, so its list can be shorter than the device's.
         """
         assert self._app is not None
 
@@ -1467,7 +1469,7 @@ class BACnetClient:
                     "Bulk objectList read succeeded for %s",
                     _mask_address(device_address),
                 )
-                return list(result)
+                return list(result), True
         except asyncio.CancelledError:
             raise
         except (TimeoutError, ErrorRejectAbortNack, Exception) as exc:  # noqa: BLE001
@@ -1491,7 +1493,7 @@ class BACnetClient:
                     _mask_address(device_address),
                     count_raw,
                 )
-                return None
+                return None, False
             count = int(count_raw)
             _LOGGER.debug(
                 "objectList[0] = %d for %s",
@@ -1507,7 +1509,7 @@ class BACnetClient:
                 exc,
                 type(exc).__name__,
             )
-            return None
+            return None, False
 
         object_list: list = []
         for idx in range(1, count + 1):
@@ -1550,7 +1552,7 @@ class BACnetClient:
             count,
             _mask_address(device_address),
         )
-        return object_list
+        return object_list, len(object_list) == count
 
     async def read_object_list(
         self, device_address: str, device_id: int
@@ -1561,6 +1563,18 @@ class BACnetClient:
         statusFlags, outOfService. We also detect if the object is commandable.
 
         Returns a list of object dicts ready for storage in the config entry.
+        """
+        objects, _ = await self.read_object_list_checked(device_address, device_id)
+        return objects
+
+    async def read_object_list_checked(
+        self, device_address: str, device_id: int
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """read_object_list(), plus whether the list is complete.
+
+        Not complete means the device has objects that are not in the result:
+        an objectList element or an object's metadata could not be read. An
+        object missing from such a list is not gone from the device.
         """
         if self._app is None:
             raise RuntimeError("Client not connected")
@@ -1579,13 +1593,13 @@ class BACnetClient:
             _mask_address(device_address),
             device_id,
         )
-        object_list = await self._read_object_list_property(
+        object_list, complete = await self._read_object_list_property(
             addr, device_oid, device_address
         )
 
         if object_list is None:
             _LOGGER.warning("objectList is None for device %s", device_id)
-            return objects
+            return objects, False
 
         try:
             list_len = len(object_list) if hasattr(object_list, "__len__") else -1
@@ -1606,6 +1620,7 @@ class BACnetClient:
                 _LOGGER.warning(
                     "Skipping unparseable objectList entry %r: %s", oid, exc
                 )
+                complete = False
                 continue
 
             # Convert to plain int — ObjectType is an int subclass with
@@ -1629,14 +1644,17 @@ class BACnetClient:
             for key in (f"{o['object_type']}:{o['instance']}" for o in wanted)
             if metadata.get(key) is not None
         ]
+        if len(objects) < len(wanted):
+            complete = False
 
         _LOGGER.info(
-            "Read %d supported objects from device %s (%d)",
+            "Read %d supported objects from device %s (%d)%s",
             len(objects),
             _mask_address(device_address),
             device_id,
+            "" if complete else " — the list is incomplete",
         )
-        return objects
+        return objects, complete
 
     async def read_objects_metadata(
         self, device_address: str, objects: list[dict[str, Any]]

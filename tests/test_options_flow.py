@@ -379,7 +379,7 @@ _NEW_AI = {"object_type": 0, "instance": 9, "object_name": "New"}
 _NEW_BO = {"object_type": 4, "instance": 7, "object_name": "Pump"}
 
 
-def _rescan(monkeypatch, user_input=None, device=None):
+def _rescan(monkeypatch, user_input=None, device=None, complete=True):
     """Run the rescan step on an entry with _AI and _BV_COMMANDABLE imported."""
     from custom_components.bacnet import options_flow as of
 
@@ -393,11 +393,11 @@ def _rescan(monkeypatch, user_input=None, device=None):
     }
     found = device or [_AI, _BV_COMMANDABLE, _NEW_AI, _NEW_BO]
 
-    async def _read_object_list(**_):
-        return found
+    async def _read_object_list_checked(**_):
+        return found, complete
 
-    flow._config_entry.runtime_data.coordinator.client.read_object_list = (
-        _read_object_list
+    flow._config_entry.runtime_data.coordinator.client.read_object_list_checked = (
+        _read_object_list_checked
     )
     monkeypatch.setattr(of.cv, "multi_select", lambda options: ("multi", options))
     shown = {}
@@ -569,3 +569,14 @@ def test_customize_from_the_menu_keeps_the_settings(monkeypatch):
     )
     assert result["data"]["polling_interval"] == 60
     assert result["data"][CONF_ENABLE_COV] is False
+
+
+def test_rescan_keeps_an_imported_object_the_device_did_not_answer_for(monkeypatch):
+    """A partial read is not a shorter device: the object list fallback skips
+    an element that times out and an object whose metadata cannot be read is
+    left out. Submitting the form unchanged then deleted those objects, with
+    their entities, although the device still has them."""
+    flow, _ = _rescan(monkeypatch, {}, device=[_AI, _NEW_AI], complete=False)
+    assert sorted(_saved(flow)) == [(0, 3), (5, 2)]
+    saved = flow.hass.config_entries.async_update_entry.call_args.kwargs["data"]
+    assert _BV_COMMANDABLE in saved[CONF_SELECTED_OBJECTS]  # as it was stored
