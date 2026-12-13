@@ -331,7 +331,8 @@ class BACnetCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # presentValue.  Empty / all-None results mean the device is not
         # responding — even when poll_objects() returned without raising,
         # BACpypes3 timeouts surface as None values rather than exceptions.
-        if self._poll_yielded_data(polled):
+        yielded = self._poll_yielded_data(polled)
+        if yielded:
             # Merge rather than replace, so extra properties survive. Only a
             # poll that read something is merged: a timeout gives every object
             # presentValue None instead of raising, and merging those would
@@ -339,12 +340,23 @@ class BACnetCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # a restart) while _handle_poll_failure promises stale data.
             for obj_key, values in (polled or {}).items():
                 data[obj_key] = {**data.get(obj_key, {}), **values}
+
+        # With nothing that has a presentValue — a selection of Trend Logs only
+        # — the poll above is empty whatever the device does, so the extra
+        # properties are the only reads that can show it is there. recordCount
+        # is read nowhere else, so without this such a device never got past
+        # the failure path: entities unavailable, UpdateFailed from the third
+        # poll, then "device unreachable" and a reconnect of the shared client.
+        extra_yielded = False
+        if yielded or not self._value_objects:
+            extra_yielded = await self._poll_extra_properties(data)
+
+        if yielded or extra_yielded:
             self._consecutive_failures = 0
             self.last_successful_poll = datetime.now(UTC)
             if self._outage_issue_raised:
                 ir.async_delete_issue(self.hass, DOMAIN, self._outage_issue_id)
                 self._outage_issue_raised = False
-            await self._poll_extra_properties(data)
             await self._refresh_alarms()
             # After a reconnect, rebuild COV subscriptions once the device is
             # confirmed reachable again.
@@ -449,12 +461,15 @@ class BACnetCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 },
             )
 
-    async def _poll_extra_properties(self, data: dict[str, Any]) -> None:
+    async def _poll_extra_properties(self, data: dict[str, Any]) -> bool:
         """Poll the extra properties, one batched poll per distinct list.
 
         A failure only leaves those values as they were; the regular poll
-        and its outage detection don't depend on them.
+        and its outage detection don't depend on them. Returns whether any
+        value came back, which is what tells a device holding nothing but
+        Trend Logs apart from one that has stopped answering.
         """
+        answered = False
         groups: dict[tuple[str, ...], list[dict[str, Any]]] = {}
         for obj in self.objects:
             props = self.extra_properties.get(
@@ -476,7 +491,15 @@ class BACnetCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 _LOGGER.debug("Extra property poll failed: %s", exc)
                 continue
             for obj_key, values in polled.items():
+                # A timeout comes back as None per property, not as an error.
+                # An object that returned nothing at all was not read: merging
+                # it would blank its last good values, which the main poll
+                # avoids for the same reason.
+                if all(value is None for value in values.values()):
+                    continue
                 data[obj_key] = {**data.get(obj_key, {}), **values}
+                answered = True
+        return answered
 
     @property
     def _outage_issue_id(self) -> str:
