@@ -580,3 +580,27 @@ def test_rescan_keeps_an_imported_object_the_device_did_not_answer_for(monkeypat
     assert sorted(_saved(flow)) == [(0, 3), (5, 2)]
     saved = flow.hass.config_entries.async_update_entry.call_args.kwargs["data"]
     assert _BV_COMMANDABLE in saved[CONF_SELECTED_OBJECTS]  # as it was stored
+
+
+def _removable(shown):
+    fields = {k.key: v for k, v in shown["data_schema"].items()}
+    _, config = fields["remove_objects"]
+    return [o["value"] for o in config["options"]]
+
+
+def test_an_unread_object_can_still_be_removed_by_hand(monkeypatch):
+    """A read can stay incomplete for good (one object whose metadata never
+    comes back). Nothing drops out by itself then, so an object that really
+    is gone from the device must be offered for removal."""
+    _, shown = _rescan(monkeypatch, device=[_AI, _NEW_AI], complete=False)
+    assert _removable(shown) == ["0:3", "5:2"]
+
+    flow, _ = _rescan(
+        monkeypatch, {"remove_objects": ["5:2"]}, device=[_AI, _NEW_AI], complete=False
+    )
+    assert _saved(flow) == [(0, 3)]
+
+
+def test_after_a_complete_read_only_read_objects_are_offered_for_removal(monkeypatch):
+    _, shown = _rescan(monkeypatch, device=[_AI, _NEW_AI])
+    assert _removable(shown) == ["0:3"]

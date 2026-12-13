@@ -268,6 +268,14 @@ class BACnetOptionsFlow(config_entries.OptionsFlow):
         imported = [
             o for o in self._rescanned_objects if _object_key(o) in current_keys
         ]
+        if not self._rescan_complete:
+            # Kept because they were not read, so they have to be removable
+            # by hand: a read can stay incomplete for good, and then nothing
+            # drops out by itself any more.
+            rescanned_keys = {_object_key(o) for o in self._rescanned_objects}
+            imported += [
+                o for o in current_objects if _object_key(o) not in rescanned_keys
+            ]
         schema = vol.Schema(
             {
                 vol.Optional(CONF_ADD_OBJECTS, default=[]): _object_picker(
