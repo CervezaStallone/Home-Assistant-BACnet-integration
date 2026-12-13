@@ -1541,6 +1541,60 @@ class TestRefreshSingleObject:
         assert coord.data["0:1"]["presentValue"] == 1.0
 
 
+class TestRefreshProperties:
+    """The read-back after writing another property. A timeout surfaces as
+    None rather than an error, and None here never means "the value is gone"."""
+
+    def _coord(self, polled, raises=False):
+        from unittest.mock import AsyncMock
+
+        coord = _make_coordinator()
+        coord.data = {"0:1": {"presentValue": 20.0, "covIncrement": 0.5}}
+        coord.client.poll_objects = AsyncMock(
+            side_effect=TimeoutError("no answer") if raises else None,
+            return_value=polled,
+        )
+        coord.async_request_refresh = AsyncMock()
+        return coord
+
+    def _run(self, coord, properties):
+        import asyncio
+
+        asyncio.run(
+            coord.async_refresh_properties(
+                {"object_type": 0, "instance": 1}, properties
+            )
+        )
+
+    def test_values_that_came_back_are_stored(self):
+        coord = self._coord({"0:1": {"covIncrement": 1.0, "presentValue": 24.0}})
+        self._run(coord, ["covIncrement", "presentValue"])
+        assert coord.data["0:1"]["covIncrement"] == 1.0
+        assert coord.data["0:1"]["presentValue"] == 24.0
+        coord.async_request_refresh.assert_not_awaited()
+
+    def test_a_property_that_did_not_come_back_keeps_its_value(self):
+        """Half an answer: what was read is stored, the rest is left alone —
+        storing None would show the entity as unknown until the next poll."""
+        coord = self._coord({"0:1": {"covIncrement": 1.0, "presentValue": None}})
+        self._run(coord, ["covIncrement", "presentValue"])
+        assert coord.data["0:1"]["covIncrement"] == 1.0
+        assert coord.data["0:1"]["presentValue"] == 20.0
+        coord.async_request_refresh.assert_not_awaited()
+
+    def test_an_empty_answer_falls_back_to_a_full_refresh(self):
+        coord = self._coord({"0:1": {"covIncrement": None, "presentValue": None}})
+        self._run(coord, ["covIncrement", "presentValue"])
+        assert coord.data["0:1"] == {"presentValue": 20.0, "covIncrement": 0.5}
+        coord.async_request_refresh.assert_awaited_once()
+
+    def test_a_failed_read_falls_back_to_a_full_refresh(self):
+        coord = self._coord(None, raises=True)
+        self._run(coord, ["covIncrement"])
+        assert coord.data["0:1"]["covIncrement"] == 0.5
+        coord.async_request_refresh.assert_awaited_once()
+
+
 def test_metadata_sweep_keeps_values_the_device_did_not_return():
     """Issue #62 (second log): when stateText or minPresValue didn't come
     back, they became None — a "change" that reloaded the entry — and the

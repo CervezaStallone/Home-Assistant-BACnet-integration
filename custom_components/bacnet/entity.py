@@ -109,7 +109,13 @@ async def async_write_object_value(
     if property_name == "presentValue":
         await coordinator.async_refresh_object(obj)
     else:
-        await coordinator.async_refresh_properties(obj, [property_name])
+        properties = [property_name]
+        if property_name == "relinquishDefault":
+            # With no command in any priority slot the device falls back to its
+            # Relinquish_Default at once, so presentValue — the entity's state —
+            # follows the write. Read it in the same round-trip (#236).
+            properties += ["presentValue", "statusFlags"]
+        await coordinator.async_refresh_properties(obj, properties)
 
 
 class BACnetEntity(CoordinatorEntity[BACnetCoordinator]):
