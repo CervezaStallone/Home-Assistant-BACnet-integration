@@ -133,8 +133,13 @@ class BACnetNumber(BACnetEntity, NumberEntity):
             return None
         try:
             # Double keeps every digit. .7g is for REAL and turns
-            # 123456789.5 into 123456800.
-            if self.object_type == OBJECT_TYPE_LARGE_ANALOG_VALUE:
+            # 123456789.5 into 123456800. Integers are exact too: .7g
+            # turns 12345678 into 12345680.
+            if self.object_type in {
+                OBJECT_TYPE_LARGE_ANALOG_VALUE,
+                OBJECT_TYPE_INTEGER_VALUE,
+                OBJECT_TYPE_POSITIVE_INTEGER_VALUE,
+            }:
                 return float(value)
             # BACnet REAL is float32: keep its ~7 significant digits and
             # drop the float64 conversion noise (1.43999993801117).

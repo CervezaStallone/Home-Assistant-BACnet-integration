@@ -39,6 +39,7 @@ from bacpypes3.basetypes import (
     DailySchedule,
     DateRange,
     DateTime,
+    DateTimePattern,
     ErrorType,
     PropertyIdentifier,
     SpecialEvent,
@@ -55,6 +56,7 @@ from bacpypes3.primitivedata import (
     Boolean,
     CharacterString,
     Date,
+    DatePattern,
     Double,
     Enumerated,
     Integer,
@@ -63,6 +65,7 @@ from bacpypes3.primitivedata import (
     ObjectType,
     Real,
     Time,
+    TimePattern,
     Unsigned,
 )
 from bacpypes3.service.cov import SubscriptionContextManager
@@ -509,13 +512,12 @@ def _whole_number(value: Any) -> int:
     return int(number)
 
 
-def _format_datetime(value: DateTime) -> str:
-    """Date and time without the weekday that str(Date) appends.
+def _format_date(date: Date | DatePattern) -> str:
+    """Date without the weekday that str(Date) appends.
 
     str(Date) is ``2026-12-13 sun``. Unspecified fields (255) stay ``*``.
     """
-    year, month, day, _day_of_week = value.date
-    hour, minute, second, hundredth = value.time
+    year, month, day, _day_of_week = date
 
     def part(number: int, width: int) -> str:
         if number == 255:
@@ -523,10 +525,25 @@ def _format_datetime(value: DateTime) -> str:
         return f"{int(number):0{width}d}"
 
     year_text = "*" if year == 255 else f"{int(year) + 1900:04d}"
-    return (
-        f"{year_text}-{part(month, 2)}-{part(day, 2)}"
-        f"T{part(hour, 2)}:{part(minute, 2)}:{part(second, 2)}.{part(hundredth, 2)}"
-    )
+    return f"{year_text}-{part(month, 2)}-{part(day, 2)}"
+
+
+def _format_time(time: Time | TimePattern) -> str:
+    """Time as ``HH:MM:SS.hh``. Unspecified fields (255) stay ``*``."""
+    hour, minute, second, hundredth = time
+
+    def part(number: int) -> str:
+        return "*" if number == 255 else f"{int(number):02d}"
+
+    return f"{part(hour)}:{part(minute)}:{part(second)}.{part(hundredth)}"
+
+
+def _format_datetime(value: DateTime | DateTimePattern) -> str:
+    """Date and time without the weekday that str(Date) appends.
+
+    DateTimePattern is not a DateTime subclass, so both are handled here.
+    """
+    return f"{_format_date(value.date)}T{_format_time(value.time)}"
 
 
 def _atomic_unwrap(value: Any) -> Any:
@@ -3415,8 +3432,12 @@ class BACnetClient:
             return str(value)
         if isinstance(value, int):
             return int(value)
-        if isinstance(value, DateTime):
+        if isinstance(value, DateTime | DateTimePattern):
             return _format_datetime(value)
+        if isinstance(value, Date | DatePattern):
+            return _format_date(value)
+        if isinstance(value, Time | TimePattern):
+            return _format_time(value)
         if isinstance(value, bytes):
             return value.hex()
         if isinstance(value, str):

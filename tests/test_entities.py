@@ -300,6 +300,18 @@ class TestNumberNativeValue:
         entity = _number(obj, {"46:1": {"presentValue": 123456789.5}})
         assert entity.native_value == 123456789.5
 
+    @pytest.mark.parametrize("object_type", [45, 48])
+    def test_large_integers_are_not_rounded(self, object_type):
+        # .7g is for REAL and turns 12345678 into 12345680
+        obj = {
+            "object_type": object_type,
+            "instance": 1,
+            "commandable": True,
+            "object_name": "IV",
+        }
+        entity = _number(obj, {f"{object_type}:1": {"presentValue": 12345678}})
+        assert entity.native_value == 12345678.0
+
 
 class TestLightingSensorValues:
     def test_color_state_is_coordinates(self):
@@ -322,6 +334,17 @@ class TestLightingSensorValues:
         entity = _sensor(obj, {"31:1": {"presentValue": 15000}})
         assert entity.native_value == 15000
         assert entity._attr_native_unit_of_measurement == "ms"
+
+    def test_long_string_is_cut_to_the_state_limit(self):
+        # Home Assistant rejects a state longer than 255 characters.
+        obj = {
+            "object_type": 40,
+            "instance": 1,
+            "commandable": False,
+            "object_name": "Text",
+        }
+        entity = _sensor(obj, {"40:1": {"presentValue": "x" * 300}})
+        assert entity.native_value == "x" * 255
 
     def test_channel_keeps_a_real(self):
         obj = {

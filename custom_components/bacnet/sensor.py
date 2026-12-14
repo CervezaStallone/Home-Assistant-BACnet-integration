@@ -235,7 +235,8 @@ class BACnetSensor(BACnetEntity, SensorEntity):
         if isinstance(value, float):
             return float(f"{float(value):.7g}")
         if isinstance(value, str):
-            return value
+            # Home Assistant rejects a state longer than 255 characters.
+            return value[:255]
         # Multi-state values are integers
         try:
             return int(value)

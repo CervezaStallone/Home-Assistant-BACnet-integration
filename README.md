@@ -74,6 +74,7 @@ Reference: [Installation](https://www.brdc.nl/en/docs/bacnet/installation/) · [
 - **Trend logs and schedules** — [Trend logs](https://www.brdc.nl/en/docs/bacnet/trend-logs/), [Schedules](https://www.brdc.nl/en/docs/bacnet/schedules/)
 - **Climate** with a real room temperature — [Climate](https://www.brdc.nl/en/docs/bacnet/climate/)
 - **Energy dashboard** support for energy, power, flow and volume — [energy meter guide](https://www.brdc.nl/en/docs/bacnet/guide-energy-meter/)
+- **More point types** *(1.0.58 beta)* — lighting, color, channel, timer, the integer and string value objects, and the other present-value objects from 135-2024
 - **Multi-state select** with `stateText` labels — [guide](https://www.brdc.nl/en/docs/bacnet/guide-multistate-select/)
 - **Automatic outage recovery**, Repairs issues, diagnostics download and health sensors
 - **Efficient on the network** — batched ReadPropertyMultiple reads
@@ -142,6 +143,8 @@ The integration is provided as is, without warranty (GPL-3.0, sections 15–16).
 | Life Safety Point and Zone, Load Control, Access Door, Command *(1.0.58 beta)* | Sensor | No |
 
 Objects that are not points stay out of the picker: Device, File, Network Port, groups, logs, notification, program, and the access-credential and elevator objects. Averaging has no Present_Value (135-2024 §12.5).
+
+> *(1.0.58 beta)* The object types marked above are new and not in a stable release yet. They follow the present-value objects of ANSI/ASHRAE 135-2024.
 
 > Value objects may or may not support writes — the integration auto-detects this by checking for a Priority Array during discovery.
 >

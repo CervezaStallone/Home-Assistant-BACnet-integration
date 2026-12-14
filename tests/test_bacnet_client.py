@@ -225,6 +225,35 @@ class TestCoerceValue:
         assert BACnetClient._coerce_value(value) == "2026-12-13T12:08:00.00"
 
     @bacpypes3_required
+    def test_dates_and_patterns_drop_the_weekday(self):
+        """Date Value and the pattern objects share one format.
+
+        DateTimePattern is not a DateTime subclass, and str(Date) keeps the
+        weekday ("2026-12-13 sun"). Unspecified fields (255) stay "*".
+        """
+        import datetime
+
+        from bacpypes3.basetypes import DateTimePattern
+        from bacpypes3.primitivedata import Date, DatePattern, Time, TimePattern
+
+        date = Date(datetime.date(2026, 12, 13))
+        assert BACnetClient._coerce_value(date) == "2026-12-13"
+        assert BACnetClient._coerce_value(DatePattern(tuple(date))) == "2026-12-13"
+
+        pattern = DateTimePattern(
+            date=DatePattern(tuple(date)),
+            time=TimePattern((12, 8, 0, 0)),
+        )
+        assert BACnetClient._coerce_value(pattern) == "2026-12-13T12:08:00.00"
+
+        unspecified = DateTimePattern(
+            date=DatePattern((255, 255, 13, 255)),
+            time=TimePattern((255, 8, 0, 255)),
+        )
+        assert BACnetClient._coerce_value(unspecified) == "*-*-13T*:08:00.*"
+        assert BACnetClient._coerce_value(Time((12, 8, 0, 0))) == "12:08:00.00"
+
+    @bacpypes3_required
     def test_integer_value_rejects_a_fraction(self):
         with pytest.raises(ValueError, match="whole number"):
             BACnetClient._python_to_bacnet_value(37.5, 45)

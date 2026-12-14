@@ -59,9 +59,17 @@ from .const import (
     LIVE_METADATA_PROPERTY_CHOICES,
     METER_TYPE_CHOICES,
     MIN_POLLING_INTERVAL,
+    OBJECT_TYPE_ACCUMULATOR,
     OBJECT_TYPE_ANALOG_INPUT,
     OBJECT_TYPE_ANALOG_OUTPUT,
     OBJECT_TYPE_ANALOG_VALUE,
+    OBJECT_TYPE_INTEGER_VALUE,
+    OBJECT_TYPE_LARGE_ANALOG_VALUE,
+    OBJECT_TYPE_LOOP,
+    OBJECT_TYPE_POSITIVE_INTEGER_VALUE,
+    OBJECT_TYPE_PULSE_CONVERTER,
+    OBJECT_TYPE_STAGING,
+    OBJECT_TYPE_TIMER,
     SITE_URL,
     STATE_CLASS_AUTO,
     STATE_CLASS_CHOICES,
@@ -84,6 +92,19 @@ _ANALOG_TYPES = {
     OBJECT_TYPE_ANALOG_INPUT,
     OBJECT_TYPE_ANALOG_OUTPUT,
     OBJECT_TYPE_ANALOG_VALUE,
+}
+
+# Numeric present values that can carry a state class, so the user can
+# override the default (measurement, or total_increasing for a meter).
+_STATE_CLASS_TYPES = _ANALOG_TYPES | {
+    OBJECT_TYPE_INTEGER_VALUE,
+    OBJECT_TYPE_LARGE_ANALOG_VALUE,
+    OBJECT_TYPE_POSITIVE_INTEGER_VALUE,
+    OBJECT_TYPE_ACCUMULATOR,
+    OBJECT_TYPE_PULSE_CONVERTER,
+    OBJECT_TYPE_LOOP,
+    OBJECT_TYPE_STAGING,
+    OBJECT_TYPE_TIMER,
 }
 
 
@@ -411,7 +432,9 @@ class BACnetOptionsFlow(config_entries.OptionsFlow):
                     )
                 ] = vol.In({k: v for k, v in temperature_choices.items() if k != key})
             # Also for a number, so it can become a sensor in the same save
-            if domain in ("sensor", "number") and obj["object_type"] in _ANALOG_TYPES:
+            if domain in ("sensor", "number") and obj["object_type"] in (
+                _STATE_CLASS_TYPES
+            ):
                 fields[
                     vol.Optional(
                         self._field(obj, "state class"),
