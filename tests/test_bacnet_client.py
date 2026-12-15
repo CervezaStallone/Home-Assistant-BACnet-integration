@@ -259,6 +259,17 @@ class TestCoerceValue:
             BACnetClient._python_to_bacnet_value(37.5, 45)
         written = BACnetClient._python_to_bacnet_value(37, 45)
         assert int(written) == 37
+        # Home Assistant sends a float. A whole float still converts.
+        assert int(BACnetClient._python_to_bacnet_value(37.0, 45)) == 37
+
+    @bacpypes3_required
+    def test_an_int_past_the_float_mantissa_is_not_rounded(self):
+        """float(2**53 + 3) is 2**53 + 4. The written integer must stay exact."""
+        big = 2**53 + 3
+        assert int(float(big)) != big
+        for object_type in (45, 48):
+            written = BACnetClient._python_to_bacnet_value(big, object_type)
+            assert int(written) == big
 
     @bacpypes3_required
     def test_lighting_and_color_temperature_write_types(self):

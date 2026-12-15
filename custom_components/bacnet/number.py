@@ -109,11 +109,18 @@ class BACnetNumber(BACnetEntity, NumberEntity):
             self._attr_native_max_value = 30000 if max_value is None else max_value
             self._attr_native_step = 1.0
         else:
-            # Analog values — BACnet uses IEEE 754 floats
+            # Analog values — BACnet uses IEEE 754 floats.
+            # Positive Integer Value is unsigned, so the floor is 0 unless
+            # the object publishes its own minPresValue.
             min_value = obj.get("min_value")
             max_value = obj.get("max_value")
+            default_min = (
+                0
+                if obj["object_type"] == OBJECT_TYPE_POSITIVE_INTEGER_VALUE
+                else -1_000_000
+            )
             self._attr_native_min_value = (
-                min_value if min_value is not None else -1_000_000
+                min_value if min_value is not None else default_min
             )
             self._attr_native_max_value = (
                 max_value if max_value is not None else 1_000_000

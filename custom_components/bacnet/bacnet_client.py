@@ -535,7 +535,13 @@ def _time_from_json(data: Any) -> Time:
 
 
 def _whole_number(value: Any) -> int:
-    """Integer or Unsigned write. int(37.5) would store 37."""
+    """Integer or Unsigned write. int(37.5) would store 37.
+
+    An int is returned as it is. float() rounds an int past 2**53, and that
+    rounded value would be written and reported as a success.
+    """
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
     try:
         number = float(value)
     except (TypeError, ValueError) as exc:

@@ -300,6 +300,19 @@ class TestNumberNativeValue:
         entity = _number(obj, {"46:1": {"presentValue": 123456789.5}})
         assert entity.native_value == 123456789.5
 
+    def test_positive_integer_minimum_defaults_to_zero(self):
+        """-5 is not a positive integer. A published min_value still wins."""
+        obj = {
+            "object_type": 48,
+            "instance": 1,
+            "commandable": True,
+            "object_name": "PIV",
+        }
+        assert _number(obj, {})._attr_native_min_value == 0
+        assert _number({**obj, "min_value": 4}, {})._attr_native_min_value == 4
+        integer = {**obj, "object_type": 45}
+        assert _number(integer, {})._attr_native_min_value == -1_000_000
+
     @pytest.mark.parametrize("object_type", [45, 48])
     def test_large_integers_are_not_rounded(self, object_type):
         # .7g is for REAL and turns 12345678 into 12345680
