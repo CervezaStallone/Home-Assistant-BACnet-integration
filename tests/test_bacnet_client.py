@@ -157,6 +157,128 @@ class TestCoerceValue:
         assert result == 0
         assert type(result) is int
 
+    def test_every_imported_type_has_a_name_and_encoding(self):
+        from custom_components.bacnet.bacnet_client import SUPPORTED_OBJECT_TYPES
+        from custom_components.bacnet.const import OBJECT_TYPE_NAMES
+
+        for type_id in SUPPORTED_OBJECT_TYPES:
+            assert type_id in OBJECT_TYPE_NAMES
+            hyphen = BACnetClient._INT_TO_TYPE_STR[type_id]
+            assert BACnetClient._object_type_str_to_int(hyphen) == type_id
+
+    @bacpypes3_required
+    def test_named_enumeration_keeps_its_name(self):
+        from bacpypes3.basetypes import (
+            BinaryLightingPV,
+            ChannelValue,
+            LifeSafetyState,
+        )
+
+        assert BACnetClient._coerce_value(LifeSafetyState("alarm")) == "alarm"
+        assert BACnetClient._coerce_value(Enumerated(1)) == 1
+        assert BACnetClient._coerce_value(BinaryLightingPV("on")) == 1
+        assert BACnetClient._coerce_value(BinaryLightingPV("off")) == 0
+        written = BACnetClient._python_to_bacnet_value(40, 53)
+        assert isinstance(written, ChannelValue)
+        assert float(written.real) == 40.0
+
+    def test_blinkt_types_are_imported(self):
+        """Device 86044 (apps/blinkt) has only these; dropping them empties the picker."""
+        from custom_components.bacnet.bacnet_client import SUPPORTED_OBJECT_TYPES
+
+        for type_id in (31, 53, 54, 63, 64):
+            assert type_id in SUPPORTED_OBJECT_TYPES
+            assert type_id in BACnetClient._INT_TO_TYPE_STR
+
+    @bacpypes3_required
+    def test_xy_color_is_coordinates(self):
+        from bacpypes3.basetypes import XYColor
+        from bacpypes3.primitivedata import Real
+
+        value = XYColor(xCoordinate=Real(0.3127), yCoordinate=Real(0.329))
+        assert BACnetClient._coerce_value(value) == "0.3127,0.329"
+
+    @bacpypes3_required
+    def test_channel_value_unwraps_the_choice(self):
+        from bacpypes3.basetypes import ChannelValue, LightingCommand, XYColor
+        from bacpypes3.primitivedata import Real
+
+        assert BACnetClient._coerce_value(ChannelValue(real=Real(80))) == 80.0
+        color = ChannelValue(
+            xycolor=XYColor(xCoordinate=Real(0.4), yCoordinate=Real(0.5))
+        )
+        assert BACnetClient._coerce_value(color) == "0.4,0.5"
+        command = ChannelValue(lightingCommand=LightingCommand(operation="stop"))
+        assert BACnetClient._coerce_value(command) == "lightingCommand"
+
+    @bacpypes3_required
+    def test_datetime_omits_the_weekday(self):
+        import datetime
+
+        from bacpypes3.basetypes import DateTime
+        from bacpypes3.primitivedata import Date, Time
+
+        value = DateTime(
+            date=Date(datetime.date(2026, 12, 13)),
+            time=Time((12, 8, 0, 0)),
+        )
+        assert BACnetClient._coerce_value(value) == "2026-12-13T12:08:00.00"
+
+    @bacpypes3_required
+    def test_dates_and_patterns_drop_the_weekday(self):
+        """Date Value and the pattern objects share one format.
+
+        DateTimePattern is not a DateTime subclass, and str(Date) keeps the
+        weekday ("2026-12-13 sun"). Unspecified fields (255) stay "*".
+        """
+        import datetime
+
+        from bacpypes3.basetypes import DateTimePattern
+        from bacpypes3.primitivedata import Date, DatePattern, Time, TimePattern
+
+        date = Date(datetime.date(2026, 12, 13))
+        assert BACnetClient._coerce_value(date) == "2026-12-13"
+        assert BACnetClient._coerce_value(DatePattern(tuple(date))) == "2026-12-13"
+
+        pattern = DateTimePattern(
+            date=DatePattern(tuple(date)),
+            time=TimePattern((12, 8, 0, 0)),
+        )
+        assert BACnetClient._coerce_value(pattern) == "2026-12-13T12:08:00.00"
+
+        unspecified = DateTimePattern(
+            date=DatePattern((255, 255, 13, 255)),
+            time=TimePattern((255, 8, 0, 255)),
+        )
+        assert BACnetClient._coerce_value(unspecified) == "*-*-13T*:08:00.*"
+        assert BACnetClient._coerce_value(Time((12, 8, 0, 0))) == "12:08:00.00"
+
+    @bacpypes3_required
+    def test_integer_value_rejects_a_fraction(self):
+        with pytest.raises(ValueError, match="whole number"):
+            BACnetClient._python_to_bacnet_value(37.5, 45)
+        written = BACnetClient._python_to_bacnet_value(37, 45)
+        assert int(written) == 37
+        # Home Assistant sends a float. A whole float still converts.
+        assert int(BACnetClient._python_to_bacnet_value(37.0, 45)) == 37
+
+    @bacpypes3_required
+    def test_an_int_past_the_float_mantissa_is_not_rounded(self):
+        """float(2**53 + 3) is 2**53 + 4. The written integer must stay exact."""
+        big = 2**53 + 3
+        assert int(float(big)) != big
+        for object_type in (45, 48):
+            written = BACnetClient._python_to_bacnet_value(big, object_type)
+            assert int(written) == big
+
+    @bacpypes3_required
+    def test_lighting_and_color_temperature_write_types(self):
+        assert isinstance(BACnetClient._python_to_bacnet_value(40, 54), Real)
+        assert float(BACnetClient._python_to_bacnet_value(40, 54)) == 40.0
+        written = BACnetClient._python_to_bacnet_value(2700, 64)
+        assert isinstance(written, Unsigned)
+        assert int(written) == 2700
+
     def test_fallback_converts_to_str(self):
         class Weird:
             def __str__(self):
@@ -219,6 +341,13 @@ class TestObjectTypeMapping:
             ("analogInput", 0),
             ("binaryValue", 5),
             ("multiStateOutput", 14),
+            ("lighting-output", 54),
+            ("lightingOutput", 54),
+            ("color-temperature", 64),
+            ("colorTemperature", 64),
+            ("color", 63),
+            ("channel", 53),
+            ("timer", 31),
         ],
     )
     def test_str_to_int(self, name, expected):
@@ -238,6 +367,11 @@ class TestObjectTypeMapping:
             (4, "binary-output"),
             (5, "binary-value"),
             (19, "multi-state-value"),
+            (54, "lighting-output"),
+            (64, "color-temperature"),
+            (63, "color"),
+            (53, "channel"),
+            (31, "timer"),
         ],
     )
     def test_int_to_str(self, type_int, expected_str):

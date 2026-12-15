@@ -195,6 +195,65 @@ class TestDiagnosticsHidesNames:
         assert one != other
         assert "entry-1" not in str(self._download("entry-1"))
 
+    def test_a_character_string_value_is_hashed_and_other_values_stay(self):
+        """Object type 40 is free text, in both spellings of the property.
+
+        Coordinator data uses presentValue. The stored object uses
+        present_value. An analog value and an octet string stay readable.
+        """
+        from custom_components.bacnet.const import (
+            OBJECT_TYPE_ANALOG_INPUT,
+            OBJECT_TYPE_CHARACTER_STRING_VALUE,
+            OBJECT_TYPE_OCTETSTRING_VALUE,
+        )
+        from custom_components.bacnet.diagnostics import (
+            async_get_config_entry_diagnostics,
+        )
+
+        secret = "Room 2.14 Dr. Jansen"
+        coord = _polling_coordinator(1.0)
+        coord.data = {
+            f"{OBJECT_TYPE_CHARACTER_STRING_VALUE}:1": {"presentValue": secret},
+            f"{OBJECT_TYPE_CHARACTER_STRING_VALUE}:2": {"presentValue": secret},
+            f"{OBJECT_TYPE_CHARACTER_STRING_VALUE}:3": {"presentValue": ""},
+            f"{OBJECT_TYPE_CHARACTER_STRING_VALUE}:4": {"presentValue": None},
+            f"{OBJECT_TYPE_ANALOG_INPUT}:1": {"presentValue": 21.5},
+            f"{OBJECT_TYPE_OCTETSTRING_VALUE}:1": {"presentValue": "0aff"},
+        }
+        entry = MagicMock()
+        entry.entry_id = "entry-1"
+        entry.data = {
+            "device_id": 1001,
+            "selected_objects": [
+                {
+                    "object_type": OBJECT_TYPE_CHARACTER_STRING_VALUE,
+                    "instance": 1,
+                    "present_value": secret,
+                },
+                {
+                    "object_type": OBJECT_TYPE_ANALOG_INPUT,
+                    "instance": 1,
+                    "present_value": 21.5,
+                },
+            ],
+        }
+        entry.options = {}
+        entry.runtime_data.coordinator = coord
+        result = asyncio.run(async_get_config_entry_diagnostics(MagicMock(), entry))
+
+        assert secret not in str(result)
+        data = result["data"]
+        hashed = data[f"{OBJECT_TYPE_CHARACTER_STRING_VALUE}:1"]["presentValue"]
+        assert hashed.startswith("name-") and len(hashed) == len("name-") + 8
+        assert hashed == data[f"{OBJECT_TYPE_CHARACTER_STRING_VALUE}:2"]["presentValue"]
+        assert data[f"{OBJECT_TYPE_CHARACTER_STRING_VALUE}:3"]["presentValue"] == ""
+        assert data[f"{OBJECT_TYPE_CHARACTER_STRING_VALUE}:4"]["presentValue"] is None
+        assert data[f"{OBJECT_TYPE_ANALOG_INPUT}:1"]["presentValue"] == 21.5
+        assert data[f"{OBJECT_TYPE_OCTETSTRING_VALUE}:1"]["presentValue"] == "0aff"
+        stored = result["entry"]["data"]["selected_objects"]
+        assert stored[0]["present_value"] == hashed
+        assert stored[1]["present_value"] == 21.5
+
     def test_what_a_bug_report_needs_is_kept(self):
         result = self._download()
         first = result["entry"]["data"]["selected_objects"][0]

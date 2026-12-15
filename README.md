@@ -74,6 +74,7 @@ Reference: [Installation](https://www.brdc.nl/en/docs/bacnet/installation/) · [
 - **Trend logs and schedules** — [Trend logs](https://www.brdc.nl/en/docs/bacnet/trend-logs/), [Schedules](https://www.brdc.nl/en/docs/bacnet/schedules/)
 - **Climate** with a real room temperature — [Climate](https://www.brdc.nl/en/docs/bacnet/climate/)
 - **Energy dashboard** support for energy, power, flow and volume — [energy meter guide](https://www.brdc.nl/en/docs/bacnet/guide-energy-meter/)
+- **More point types** *(1.0.59 beta)* — lighting, color, channel, timer, the integer and string value objects, and the other present-value objects from 135-2024
 - **Multi-state select** with `stateText` labels — [guide](https://www.brdc.nl/en/docs/bacnet/guide-multistate-select/)
 - **Automatic outage recovery**, Repairs issues, diagnostics download and health sensors
 - **Efficient on the network** — batched ReadPropertyMultiple reads
@@ -129,6 +130,21 @@ The integration is provided as is, without warranty (GPL-3.0, sections 15–16).
 | Multi-State Value | Sensor | Auto-detected |
 | Schedule | Sensor (current value) | Via `bacnet.write_schedule` |
 | Trend Log | Sensor (number of records) | No — records via `bacnet.read_trend_log` |
+| Lighting Output *(1.0.59 beta)* | Number (percent) | Yes, priority array |
+| Color Temperature *(1.0.59 beta)* | Number (Kelvin) | Yes, no priority |
+| Color *(1.0.59 beta)* | Sensor (`x,y`) | No |
+| Channel *(1.0.59 beta)* | Number | Yes, priority forwarded to members |
+| Timer *(1.0.59 beta)* | Sensor (remaining ms) | No |
+| Integer, Large Analog, and Positive Integer Value *(1.0.59 beta)* | Number when commandable, otherwise sensor | When commandable |
+| Calendar *(1.0.59 beta)* | Binary sensor | No |
+| Accumulator, Pulse Converter, Loop, Staging *(1.0.59 beta)* | Sensor or number (staging) | Staging only |
+| CharacterString, OctetString, BitString, Date, Time, and DateTime values *(1.0.59 beta)* | Sensor | No |
+| Binary Lighting Output *(1.0.59 beta)* | Switch | Yes, priority array |
+| Life Safety Point and Zone, Load Control, Access Door, Command *(1.0.59 beta)* | Sensor | No |
+
+Objects that are not points stay out of the picker: Device, File, Network Port, groups, logs, notification, program, and the access-credential and elevator objects. Averaging has no Present_Value (135-2024 §12.5).
+
+> *(1.0.59 beta)* The object types marked above are new and not in a stable release yet. They follow the present-value objects of ANSI/ASHRAE 135-2024.
 
 > Value objects may or may not support writes — the integration auto-detects this by checking for a Priority Array during discovery.
 >

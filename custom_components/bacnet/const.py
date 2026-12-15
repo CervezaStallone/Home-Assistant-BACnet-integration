@@ -180,11 +180,42 @@ OBJECT_TYPE_ANALOG_VALUE = 2
 OBJECT_TYPE_BINARY_INPUT = 3
 OBJECT_TYPE_BINARY_OUTPUT = 4
 OBJECT_TYPE_BINARY_VALUE = 5
+OBJECT_TYPE_CALENDAR = 6
+OBJECT_TYPE_COMMAND = 7
+OBJECT_TYPE_LOOP = 12
 OBJECT_TYPE_MULTI_STATE_INPUT = 13
 OBJECT_TYPE_MULTI_STATE_OUTPUT = 14
-OBJECT_TYPE_MULTI_STATE_VALUE = 19
 OBJECT_TYPE_SCHEDULE = 17
+OBJECT_TYPE_MULTI_STATE_VALUE = 19
 OBJECT_TYPE_TREND_LOG = 20
+OBJECT_TYPE_LIFE_SAFETY_POINT = 21
+OBJECT_TYPE_LIFE_SAFETY_ZONE = 22
+OBJECT_TYPE_ACCUMULATOR = 23
+OBJECT_TYPE_PULSE_CONVERTER = 24
+OBJECT_TYPE_LOAD_CONTROL = 28
+OBJECT_TYPE_ACCESS_DOOR = 30
+# 135-2024 Clause 21, BACnetObjectType. Anything with a Present_Value a
+# person would read is listed; device, file, network-port, groups, logs
+# and the access/elevator machinery are not points and stay out.
+OBJECT_TYPE_TIMER = 31
+OBJECT_TYPE_BITSTRING_VALUE = 39
+OBJECT_TYPE_CHARACTER_STRING_VALUE = 40
+OBJECT_TYPE_DATE_PATTERN_VALUE = 41
+OBJECT_TYPE_DATE_VALUE = 42
+OBJECT_TYPE_DATETIME_PATTERN_VALUE = 43
+OBJECT_TYPE_DATETIME_VALUE = 44
+OBJECT_TYPE_INTEGER_VALUE = 45
+OBJECT_TYPE_LARGE_ANALOG_VALUE = 46
+OBJECT_TYPE_OCTETSTRING_VALUE = 47
+OBJECT_TYPE_POSITIVE_INTEGER_VALUE = 48
+OBJECT_TYPE_TIME_PATTERN_VALUE = 49
+OBJECT_TYPE_TIME_VALUE = 50
+OBJECT_TYPE_CHANNEL = 53
+OBJECT_TYPE_LIGHTING_OUTPUT = 54
+OBJECT_TYPE_BINARY_LIGHTING_OUTPUT = 55
+OBJECT_TYPE_STAGING = 60
+OBJECT_TYPE_COLOR = 63
+OBJECT_TYPE_COLOR_TEMPERATURE = 64
 
 # Human-readable labels for BACnet object types
 OBJECT_TYPE_NAMES: dict[int, str] = {
@@ -194,11 +225,39 @@ OBJECT_TYPE_NAMES: dict[int, str] = {
     OBJECT_TYPE_BINARY_INPUT: "Binary Input",
     OBJECT_TYPE_BINARY_OUTPUT: "Binary Output",
     OBJECT_TYPE_BINARY_VALUE: "Binary Value",
+    OBJECT_TYPE_CALENDAR: "Calendar",
+    OBJECT_TYPE_COMMAND: "Command",
+    OBJECT_TYPE_LOOP: "Loop",
     OBJECT_TYPE_MULTI_STATE_INPUT: "Multi-State Input",
     OBJECT_TYPE_MULTI_STATE_OUTPUT: "Multi-State Output",
     OBJECT_TYPE_MULTI_STATE_VALUE: "Multi-State Value",
     OBJECT_TYPE_SCHEDULE: "Schedule",
     OBJECT_TYPE_TREND_LOG: "Trend Log",
+    OBJECT_TYPE_LIFE_SAFETY_POINT: "Life Safety Point",
+    OBJECT_TYPE_LIFE_SAFETY_ZONE: "Life Safety Zone",
+    OBJECT_TYPE_ACCUMULATOR: "Accumulator",
+    OBJECT_TYPE_PULSE_CONVERTER: "Pulse Converter",
+    OBJECT_TYPE_LOAD_CONTROL: "Load Control",
+    OBJECT_TYPE_ACCESS_DOOR: "Access Door",
+    OBJECT_TYPE_TIMER: "Timer",
+    OBJECT_TYPE_BITSTRING_VALUE: "BitString Value",
+    OBJECT_TYPE_CHARACTER_STRING_VALUE: "CharacterString Value",
+    OBJECT_TYPE_DATE_PATTERN_VALUE: "Date Pattern Value",
+    OBJECT_TYPE_DATE_VALUE: "Date Value",
+    OBJECT_TYPE_DATETIME_PATTERN_VALUE: "DateTime Pattern Value",
+    OBJECT_TYPE_DATETIME_VALUE: "DateTime Value",
+    OBJECT_TYPE_INTEGER_VALUE: "Integer Value",
+    OBJECT_TYPE_LARGE_ANALOG_VALUE: "Large Analog Value",
+    OBJECT_TYPE_OCTETSTRING_VALUE: "OctetString Value",
+    OBJECT_TYPE_POSITIVE_INTEGER_VALUE: "Positive Integer Value",
+    OBJECT_TYPE_TIME_PATTERN_VALUE: "Time Pattern Value",
+    OBJECT_TYPE_TIME_VALUE: "Time Value",
+    OBJECT_TYPE_CHANNEL: "Channel",
+    OBJECT_TYPE_LIGHTING_OUTPUT: "Lighting Output",
+    OBJECT_TYPE_BINARY_LIGHTING_OUTPUT: "Binary Lighting Output",
+    OBJECT_TYPE_STAGING: "Staging",
+    OBJECT_TYPE_COLOR: "Color",
+    OBJECT_TYPE_COLOR_TEMPERATURE: "Color Temperature",
 }
 # Common BACnet abbreviations, in the labels so the object picker finds them
 OBJECT_TYPE_ABBREVIATIONS: dict[int, str] = {
@@ -208,11 +267,39 @@ OBJECT_TYPE_ABBREVIATIONS: dict[int, str] = {
     OBJECT_TYPE_BINARY_INPUT: "BI",
     OBJECT_TYPE_BINARY_OUTPUT: "BO",
     OBJECT_TYPE_BINARY_VALUE: "BV",
+    OBJECT_TYPE_CALENDAR: "CAL",
+    OBJECT_TYPE_COMMAND: "CMD",
+    OBJECT_TYPE_LOOP: "LP",
     OBJECT_TYPE_MULTI_STATE_INPUT: "MSI",
     OBJECT_TYPE_MULTI_STATE_OUTPUT: "MSO",
     OBJECT_TYPE_MULTI_STATE_VALUE: "MSV",
     OBJECT_TYPE_SCHEDULE: "SCH",
     OBJECT_TYPE_TREND_LOG: "TL",
+    OBJECT_TYPE_LIFE_SAFETY_POINT: "LSP",
+    OBJECT_TYPE_LIFE_SAFETY_ZONE: "LSZ",
+    OBJECT_TYPE_ACCUMULATOR: "ACC",
+    OBJECT_TYPE_PULSE_CONVERTER: "PC",
+    OBJECT_TYPE_LOAD_CONTROL: "LC",
+    OBJECT_TYPE_ACCESS_DOOR: "ACD",
+    OBJECT_TYPE_TIMER: "TMR",
+    OBJECT_TYPE_BITSTRING_VALUE: "BSV",
+    OBJECT_TYPE_CHARACTER_STRING_VALUE: "CSV",
+    OBJECT_TYPE_DATE_PATTERN_VALUE: "DPV",
+    OBJECT_TYPE_DATE_VALUE: "DV",
+    OBJECT_TYPE_DATETIME_PATTERN_VALUE: "DTP",
+    OBJECT_TYPE_DATETIME_VALUE: "DTV",
+    OBJECT_TYPE_INTEGER_VALUE: "IV",
+    OBJECT_TYPE_LARGE_ANALOG_VALUE: "LAV",
+    OBJECT_TYPE_OCTETSTRING_VALUE: "OSV",
+    OBJECT_TYPE_POSITIVE_INTEGER_VALUE: "PIV",
+    OBJECT_TYPE_TIME_PATTERN_VALUE: "TPV",
+    OBJECT_TYPE_TIME_VALUE: "TMV",
+    OBJECT_TYPE_CHANNEL: "CH",
+    OBJECT_TYPE_LIGHTING_OUTPUT: "LO",
+    OBJECT_TYPE_BINARY_LIGHTING_OUTPUT: "BLO",
+    OBJECT_TYPE_STAGING: "STG",
+    OBJECT_TYPE_COLOR: "COL",
+    OBJECT_TYPE_COLOR_TEMPERATURE: "CCT",
 }
 
 # ---------------------------------------------------------------------------
@@ -292,6 +379,13 @@ DEFAULT_DOMAIN_MAP: dict[int, str] = {
     OBJECT_TYPE_BINARY_INPUT: "binary_sensor",
     OBJECT_TYPE_BINARY_OUTPUT: "switch",
     OBJECT_TYPE_BINARY_VALUE: "switch",
+    # TRUE when today is in Date_List (135-2024 §12.9.5).
+    OBJECT_TYPE_CALENDAR: "binary_sensor",
+    # Writing Present_Value runs that action (135-2024 §12.10.5), so the
+    # default entity only reads.
+    OBJECT_TYPE_COMMAND: "sensor",
+    # Loop output, Real (§12.17.4). Units live in Output_Units.
+    OBJECT_TYPE_LOOP: "sensor",
     OBJECT_TYPE_MULTI_STATE_INPUT: "sensor",
     OBJECT_TYPE_MULTI_STATE_OUTPUT: "number",
     OBJECT_TYPE_MULTI_STATE_VALUE: "sensor",
@@ -301,6 +395,44 @@ DEFAULT_DOMAIN_MAP: dict[int, str] = {
     # Read-only: the number of records in the log. The records themselves
     # go through bacnet.read_trend_log.
     OBJECT_TYPE_TREND_LOG: "sensor",
+    # Enumerated state (135-2024 §12.15.4, §12.16.4). Read, do not command.
+    OBJECT_TYPE_LIFE_SAFETY_POINT: "sensor",
+    OBJECT_TYPE_LIFE_SAFETY_ZONE: "sensor",
+    OBJECT_TYPE_ACCUMULATOR: "sensor",
+    OBJECT_TYPE_PULSE_CONVERTER: "sensor",
+    OBJECT_TYPE_LOAD_CONTROL: "sensor",
+    # Commandable door command (135-2024 §12.26.4). Default entity only reads.
+    OBJECT_TYPE_ACCESS_DOOR: "sensor",
+    # Remaining time in ms. Present_Value is required read-only (135-2024
+    # §12.57.5); a device that accepts writes can be remapped to number.
+    OBJECT_TYPE_TIMER: "sensor",
+    OBJECT_TYPE_BITSTRING_VALUE: "sensor",
+    OBJECT_TYPE_CHARACTER_STRING_VALUE: "sensor",
+    OBJECT_TYPE_DATE_PATTERN_VALUE: "sensor",
+    OBJECT_TYPE_DATE_VALUE: "sensor",
+    OBJECT_TYPE_DATETIME_PATTERN_VALUE: "sensor",
+    OBJECT_TYPE_DATETIME_VALUE: "sensor",
+    # Optional priority array, same rule as Analog Value (135-2024 §12.43.5).
+    OBJECT_TYPE_INTEGER_VALUE: "sensor",
+    OBJECT_TYPE_LARGE_ANALOG_VALUE: "sensor",
+    OBJECT_TYPE_OCTETSTRING_VALUE: "sensor",
+    OBJECT_TYPE_POSITIVE_INTEGER_VALUE: "sensor",
+    OBJECT_TYPE_TIME_PATTERN_VALUE: "sensor",
+    OBJECT_TYPE_TIME_VALUE: "sensor",
+    # Number command. Priority on the write is forwarded to members
+    # (135-2024 §12.53.5). The channel itself has no priority array.
+    OBJECT_TYPE_CHANNEL: "number",
+    # Commandable percent, 0.0–100.0 (135-2024 §12.54.4).
+    OBJECT_TYPE_LIGHTING_OUTPUT: "number",
+    # Commandable enumerated off (0) / on (1), same control as Binary Output
+    # (135-2024 §12.55.4).
+    OBJECT_TYPE_BINARY_LIGHTING_OUTPUT: "switch",
+    # Writable Real, no priority array (135-2024 §12.62.4).
+    OBJECT_TYPE_STAGING: "number",
+    # BACnetxyColor, "x,y" (135-2024 §12.65.4). Not a scalar.
+    OBJECT_TYPE_COLOR: "sensor",
+    # Writable Kelvin, no priority array (135-2024 §12.66.4).
+    OBJECT_TYPE_COLOR_TEMPERATURE: "number",
 }
 
 # ---------------------------------------------------------------------------

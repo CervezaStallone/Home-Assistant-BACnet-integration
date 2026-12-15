@@ -16,6 +16,8 @@ import asyncio
 from typing import ClassVar
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
 from custom_components.bacnet.const import (
     CONF_CLIMATE_TEMPERATURE_SOURCES,
     CONF_COV_OVERRIDES,
@@ -269,6 +271,20 @@ class TestStateClass:
         # A number can become a sensor in the same save
         assert form["fields"][_field(_AV_SP, "state class")] == "auto"
         assert _field(_BV_NON_COMMANDABLE, "state class") not in form["fields"]
+
+    @pytest.mark.parametrize("object_type", [23, 24, 31, 45, 46, 48, 60])
+    def test_new_numeric_sensors_get_a_state_class_choice(
+        self, object_type, monkeypatch
+    ):
+        obj = {"object_type": object_type, "instance": 1, "object_name": "N"}
+        flow = _flow([obj])
+        form = _run(
+            flow.async_step_domain_mapping(
+                {CONF_CUSTOMIZE_OBJECTS: [f"{object_type}:1"]}
+            ),
+            monkeypatch,
+        )
+        assert form["fields"][f"{object_label(obj)} — state class"] == "auto"
 
     def test_choices_are_translated_labels(self, monkeypatch):
         flow = _flow([_AI])
