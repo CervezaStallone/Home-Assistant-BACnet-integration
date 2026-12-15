@@ -23,7 +23,8 @@
 <p align="center">
   <a href="https://brdc.nl/en/home-assistant-bacnet-integration/">Project page</a> ·
   <a href="https://brdc.nl/nl/home-assistant-bacnet-integration/">Nederlands</a> ·
-  <a href="https://brdc.nl/de/home-assistant-bacnet-integration/">Deutsch</a>
+  <a href="https://brdc.nl/de/home-assistant-bacnet-integration/">Deutsch</a> ·
+  <a href="https://brdc.nl/fr/home-assistant-bacnet-integration/">Français</a>
 </p>
 
 ---
@@ -55,6 +56,7 @@ The full documentation lives on brdc.nl:
 - **English:** [https://www.brdc.nl/en/docs/bacnet/](https://www.brdc.nl/en/docs/bacnet/)
 - **Nederlands:** [https://www.brdc.nl/nl/docs/bacnet/](https://www.brdc.nl/nl/docs/bacnet/)
 - **Deutsch:** [https://www.brdc.nl/de/docs/bacnet/](https://www.brdc.nl/de/docs/bacnet/)
+- **Français:** [https://www.brdc.nl/fr/docs/bacnet/](https://www.brdc.nl/fr/docs/bacnet/)
 
 Step-by-step guides: [water meter](https://www.brdc.nl/en/docs/bacnet/guide-water-meter/) · [energy meter](https://www.brdc.nl/en/docs/bacnet/guide-energy-meter/) · [climate](https://www.brdc.nl/en/docs/bacnet/guide-climate/) · [BBMD / other subnet](https://www.brdc.nl/en/docs/bacnet/guide-bbmd/) · [multi-state select](https://www.brdc.nl/en/docs/bacnet/guide-multistate-select/) · [schedule and holidays](https://www.brdc.nl/en/docs/bacnet/guide-schedule-holiday/) · [switch and priority](https://www.brdc.nl/en/docs/bacnet/guide-switch-priority/)
 
@@ -78,7 +80,7 @@ Reference: [Installation](https://www.brdc.nl/en/docs/bacnet/installation/) · [
 - **Multi-state select** with `stateText` labels — [guide](https://www.brdc.nl/en/docs/bacnet/guide-multistate-select/)
 - **Automatic outage recovery**, Repairs issues, diagnostics download and health sensors
 - **Efficient on the network** — batched ReadPropertyMultiple reads
-- **English and Dutch** user interface
+- **English and Dutch** user interface; documentation in English, Dutch, German and French
 - **Usage statistics** — opt-in, off by default. Please tick it: it is how the tested devices list grows. See [Privacy and usage statistics](#privacy-and-usage-statistics)
 
 ---
@@ -160,7 +162,7 @@ Want to know if your controller works? The list of tested devices shows every BA
 
 <a href="https://www.brdc.nl/en/home-assistant-bacnet-integration/tested-devices/"><img src="https://img.shields.io/badge/Tested_devices-View_the_list-41BDF5?style=for-the-badge" alt="View the tested devices list" height="32"></a>
 
-BACnet is a standard, so a device that isn't listed will most likely work too. The list only shows what has actually been tried. Also available in [Nederlands](https://www.brdc.nl/nl/home-assistant-bacnet-integration/tested-devices/) and [Deutsch](https://www.brdc.nl/de/home-assistant-bacnet-integration/tested-devices/), or as a [plain table on GitHub](https://github.com/CervezaStallone/Home-Assistant-BACnet-integration/blob/master/TESTED_DEVICES.md).
+BACnet is a standard, so a device that isn't listed will most likely work too. The list only shows what has actually been tried. Also available in [Nederlands](https://www.brdc.nl/nl/home-assistant-bacnet-integration/tested-devices/), [Deutsch](https://www.brdc.nl/de/home-assistant-bacnet-integration/tested-devices/) and [Français](https://www.brdc.nl/fr/home-assistant-bacnet-integration/tested-devices/), or as a [plain table on GitHub](https://github.com/CervezaStallone/Home-Assistant-BACnet-integration/blob/master/TESTED_DEVICES.md).
 
 **Works on your device?** [Send a device report](https://github.com/CervezaStallone/Home-Assistant-BACnet-integration/issues/new?template=device_report.yml) with the manufacturer, model and what you've used; it's added to the list once checked. Installations that opted in to [usage statistics](#privacy-and-usage-statistics) add to the list too.
 
@@ -243,6 +245,8 @@ To stop: untick the option in each device's options. A failed report is never re
 1. Fork the repository
 2. Create a feature branch (`git checkout -b feature/my-improvement`)
 3. Submit a Pull Request
+
+Setup, tests and coding standards are in [CONTRIBUTING.md](CONTRIBUTING.md). AI tools are welcome; you stay responsible for what you submit, and an AI is never listed as author or co-author ([why](CONTRIBUTING.md#using-ai-tools)).
 
 ---
 

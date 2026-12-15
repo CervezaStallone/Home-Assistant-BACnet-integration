@@ -101,10 +101,12 @@ custom_components/bacnet/
 ├── climate.py            # Climate entities (setpoint + optional temperature object)
 ├── select.py             # Write priority select + multi-state selects
 ├── button.py             # Refresh-metadata button
-├── services.py           # bacnet.relinquish / bacnet.write_value
+├── property_entity.py    # Entities for extra BACnet properties of an object
+├── services.py           # The bacnet.* actions
 ├── services.yaml         # Service descriptions for the UI
 ├── repairs.py            # Fix flow for stale domain overrides
 ├── diagnostics.py        # Diagnostics download
+├── telemetry.py          # Opt-in usage report (see PRIVACY.md)
 ├── strings.json          # Translatable UI strings (source)
 └── translations/
     ├── en.json           # English — must equal strings.json (tested)
