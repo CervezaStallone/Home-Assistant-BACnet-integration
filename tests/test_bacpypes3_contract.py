@@ -609,3 +609,53 @@ def test_foreign_app_can_be_unregistered():
             await client.disconnect(graceful=False)
 
     assert asyncio.run(run()) == (True, True)
+
+
+def test_a_refused_bbmd_registration_releases_the_port():
+    """BACpypes3 refuses a TTL of zero or less ("time-to-live must be greater
+    than zero") only after ForeignApplication has taken the UDP port. Without
+    closing it, the port stayed bound until Home Assistant restarted, so even
+    a corrected TTL failed with "port could not be bound"."""
+
+    async def run():
+        port = _free_port()
+        client = BACnetClient(local_ip="127.0.0.1", local_port=port)
+        with pytest.raises(ValueError):
+            await client.connect(bbmd_address=f"127.0.0.1:{_free_port()}", bbmd_ttl=0)
+        assert client._app is None
+
+        # The same port must be usable again right away.
+        retry = BACnetClient(local_ip="127.0.0.1", local_port=port)
+        try:
+            await retry.connect(bbmd_address=f"127.0.0.1:{_free_port()}", bbmd_ttl=60)
+            return retry._app is not None
+        finally:
+            await retry.disconnect(graceful=False)
+
+    assert asyncio.run(run()) is True
+
+
+def test_write_property_returns_a_marker_string_without_sending_anything():
+    """write_property() answers "-no property type-" for a property its
+    vendor table doesn't know, before a request is built (service/object.py
+    349, 354). The marker is a plain str, so a CharacterString value that
+    happens to read the same can't be confused with it."""
+
+    async def run():
+        async with _device_and_client() as (_device, _point, client, address):
+            raw = await client._app.write_property(
+                Address(address), ObjectIdentifier("analog-value,1"), 5000, 1.0
+            )
+            ok = await client.write_property(
+                device_address=address,
+                object_type=2,
+                instance=1,
+                property_name="5000",
+                value=1.0,
+            )
+            return raw, type(raw), ok
+
+    raw, raw_type, ok = asyncio.run(run())
+    assert raw == "-no property type-"
+    assert raw_type is str
+    assert ok is False, "a write that never left the host must not report success"

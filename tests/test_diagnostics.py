@@ -90,6 +90,124 @@ class TestDiagnosticsDownload:
         assert result["coordinator"]["objects"] == 1
 
 
+class TestDiagnosticsHidesNames:
+    """The download is attached to public bug reports. Object names,
+    descriptions and the device name say whose building it is (#273)."""
+
+    # Every text here must be gone from the download, wherever it was put.
+    NAMES = (
+        "Room 2.14 Dr. Jansen setpoint",
+        "Office of Dr. Jansen, second floor",
+        "St. Mary Hospital AHU-3",
+        "Live name Dr. Jansen",
+        "Live description, ward 4",
+        "Name tucked into an option",
+    )
+
+    def _download(self, entry_id="entry-1"):
+        from custom_components.bacnet.diagnostics import (
+            async_get_config_entry_diagnostics,
+        )
+
+        coord = _polling_coordinator(1.0)
+        coord.data = {
+            "0:1": {
+                "presentValue": 21.5,
+                "objectName": self.NAMES[3],
+                "description": self.NAMES[4],
+                "units": "degreesCelsius",
+            },
+            "0:2": {"presentValue": 3.0, "objectName": self.NAMES[3]},
+        }
+        entry = MagicMock()
+        entry.entry_id = entry_id
+        entry.data = {
+            "device_id": 1001,
+            "device_name": self.NAMES[2],
+            "selected_objects": [
+                {
+                    "object_type": 0,
+                    "instance": 1,
+                    "object_name": self.NAMES[0],
+                    "description": self.NAMES[1],
+                    "units": "degreesCelsius",
+                },
+                {"object_type": 0, "instance": 2, "object_name": self.NAMES[0]},
+                {"object_type": 0, "instance": 3, "object_name": "", "description": ""},
+            ],
+        }
+        entry.options = {
+            "polling_interval": 30,
+            "nested": [{"deeper": {"object_name": self.NAMES[5]}}],
+        }
+        entry.runtime_data.coordinator = coord
+        return asyncio.run(async_get_config_entry_diagnostics(MagicMock(), entry))
+
+    def test_no_name_shows_up_anywhere_in_the_download(self):
+        import json
+
+        text = json.dumps(self._download(), default=str)
+        for name in self.NAMES:
+            assert name not in text
+        assert "Jansen" not in text
+        assert "Hospital" not in text
+
+    def test_no_name_key_holds_anything_but_a_hash_or_nothing(self):
+        """Walks the whole download, so a name added in a new place fails here."""
+        from custom_components.bacnet.diagnostics import TO_HASH
+
+        seen = []
+
+        def walk(node):
+            if isinstance(node, dict):
+                for key, value in node.items():
+                    if key in TO_HASH:
+                        seen.append(value)
+                    else:
+                        walk(value)
+            elif isinstance(node, list):
+                for item in node:
+                    walk(item)
+
+        walk(self._download())
+        assert len(seen) == 10
+        for value in seen:
+            assert value in ("", None) or (
+                value.startswith("name-") and len(value) == len("name-") + 8
+            )
+
+    def test_identical_names_still_look_identical(self):
+        objects = self._download()["entry"]["data"]["selected_objects"]
+        assert objects[0]["object_name"] == objects[1]["object_name"]
+        assert objects[0]["object_name"] != objects[0]["description"]
+        data = self._download()["data"]
+        assert data["0:1"]["objectName"] == data["0:2"]["objectName"]
+
+    def test_two_downloads_of_one_entry_can_be_compared(self):
+        one, other = self._download(), self._download()
+        assert one["entry"] == other["entry"]
+        assert one["data"] == other["data"]
+
+    def test_the_hash_cannot_be_looked_up_from_the_name_alone(self):
+        """Salted with the entry id, which is not in the download."""
+        one = self._download("entry-1")["entry"]["data"]["device_name"]
+        other = self._download("entry-2")["entry"]["data"]["device_name"]
+        assert one != other
+        assert "entry-1" not in str(self._download("entry-1"))
+
+    def test_what_a_bug_report_needs_is_kept(self):
+        result = self._download()
+        first = result["entry"]["data"]["selected_objects"][0]
+        assert (first["object_type"], first["instance"]) == (0, 1)
+        assert first["units"] == "degreesCelsius"
+        assert result["entry"]["data"]["device_id"] == 1001
+        assert result["entry"]["options"]["polling_interval"] == 30
+        assert result["data"]["0:1"]["presentValue"] == 21.5
+        assert result["data"]["0:1"]["units"] == "degreesCelsius"
+        empty = result["entry"]["data"]["selected_objects"][2]
+        assert (empty["object_name"], empty["description"]) == ("", "")
+
+
 class TestDiagnosticSensors:
     def _sensors(self, coord):
         from custom_components.bacnet.sensor import (

@@ -8,6 +8,7 @@ Search and filter this list on [brdc.nl](https://www.brdc.nl/en/home-assistant-b
 | Manufacturer | Model | Firmware |
 |---|---|---|
 | 75F | CCU50 | Android 7.0 - CCU50_20220517 |
+| AB Regin | Corrigo-E / EXOcompact | 3.4.0.8 |
 | AB Regin | E283WEB | 3.4.0.8 |
 | AB Regin | HCA283DWM-4 | 3.4.0.8 |
 | AB Regin | VCA283W | 3.4.0.8 |
@@ -118,14 +119,16 @@ Search and filter this list on [brdc.nl](https://www.brdc.nl/en/home-assistant-b
 | Siemens Building Technologies | PXC64-U + PXA30-W2 / HWV2.02 | FWV5.10.060 / SBC10.02 / FLI05.10 / BBI13.04 / PMC01.30 |
 | Siemens Building Technologies | PXC7.E400L | 02.23.273.19<br>02.23.273.22<br>02.24.314.2 |
 | Siemens Building Technologies | PXC7.E400M | 02.21.194.36<br>02.22.233.20<br>02.23.273.16 |
+| Siemens Building Technologies | PXC7.E400S | 02.23.273.16 |
 | Siemens Switzerland Ltd. | OMNI1 | 1.4.3.siemens |
 | Sierra Monitor Corporation | FPC-N54 | V2.23m |
 | Signify | Interact BACnet gateway | N/A |
+| The Watt Stopper, Inc. | LMBC-300 | 07.32 |
 | The Watt Stopper, Inc. | LMCP48 | 07.62 |
 | Trane | Tracer Summit Enhanced BCU BMTX, M2 | 17.073 |
 | Trend Control Systems Ltd | IQ3xcite | IQ3xcite96 Iss3.07 Apr 25 2014 |
 | Trend Control Systems Ltd | IQ422 | IQ422-0 Iss4.37 Oct 24 2025<br>IQ422-12 Iss4.38 Dec 12 2025 |
-| Trend Control Systems Ltd | IQ4E | IQ4E16 Iss4.36 Oct 18 2024<br>IQ4E96 Iss3.45 Aug 29 2017<br>IQ4E96 Iss4.36 Oct 18 2024 |
+| Trend Control Systems Ltd | IQ4E | IQ4E16 Iss4.36 Oct 18 2024<br>IQ4E96 Iss3.45 Aug 29 2017<br>IQ4E96 Iss4.34 Jul 21 2022<br>IQ4E96 Iss4.36 Oct 18 2024 |
 | Tridium | Niagara JACE | N/A |
 | Tridium | Niagara4 Station | 4.12.0.156<br>4.15.1.16<br>4.15.3.28 |
 | Xiamen Milesight IoT Co., Ltd. | UG56-868M | 56.0.0.7 |

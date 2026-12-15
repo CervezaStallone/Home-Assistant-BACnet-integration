@@ -105,23 +105,61 @@ async def async_local_interface(hass: Any, local_ip: str) -> str | None:
     return None
 
 
+def port_device_instance(
+    hass: Any, local_port: int, *, exclude_entry_id: str | None = None
+) -> tuple[bool, int | None]:
+    """The local device instance the entries on *local_port* agree on.
+
+    Entries on one port share a single client, so they must share one device
+    instance too, whichever of them is set up first. Returns ``(found,
+    instance)``: *found* is False when no entry uses the port yet. *instance*
+    is None when any entry on the port has none stored — an entry from before
+    #264, whose instance is derived from local IP and port and must not change
+    — and otherwise the lowest stored one, so the answer does not depend on
+    the order of the entries.
+    """
+    from .const import (  # local import avoids a cycle at module load
+        CONF_LOCAL_DEVICE_INSTANCE,
+        CONF_LOCAL_PORT,
+        DEFAULT_PORT,
+        DOMAIN,
+    )
+
+    stored = [
+        entry.data.get(CONF_LOCAL_DEVICE_INSTANCE)
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        if entry.entry_id != exclude_entry_id
+        and entry.data.get(CONF_LOCAL_PORT, DEFAULT_PORT) == local_port
+    ]
+    if not stored:
+        return False, None
+    if any(instance is None for instance in stored):
+        return True, None
+    return True, min(stored)
+
+
+# Not followed by a digit or by ".digit": 1.2.3.4.5 is not an address, but an
+# address that ends a sentence ("no route to 10.20.30.40.") is.
+_IPV4 = re.compile(r"(?<![\d.])(\d{1,3})\.\d{1,3}\.\d{1,3}\.(\d{1,3})(?!\d|\.\d)")
+
+
 def mask_address(addr: str | object) -> str:
     """Partially mask a network address for safe logging.
 
     Replaces the middle octets of an IPv4 address with 'x' to avoid
     logging full network addresses while retaining enough detail for
     debugging (first and last octet plus port).
+
+    The address is masked wherever it stands in the string: a routed address
+    ("5:192.168.1.10") is not four dot-separated parts followed by a port,
+    and used to come back unmasked.
     """
+    if addr is None:
+        return "<none>"
     addr_str = str(addr)
     if not addr_str:
         return "<none>"
-    parts = addr_str.rsplit(":", 1)
-    ip_part = parts[0]
-    port_suffix = f":{parts[1]}" if len(parts) == 2 else ""
-    octets = ip_part.split(".")
-    if len(octets) == 4:
-        return f"{octets[0]}.x.x.{octets[3]}{port_suffix}"
-    return addr_str
+    return _IPV4.sub(r"\1.x.x.\2", addr_str)
 
 
 def default_domain_for(obj: dict[str, Any]) -> str:

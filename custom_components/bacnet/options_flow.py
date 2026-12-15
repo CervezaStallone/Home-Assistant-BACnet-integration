@@ -116,6 +116,7 @@ class BACnetOptionsFlow(config_entries.OptionsFlow):
         self._config_entry = config_entry
         self._options_so_far: dict[str, Any] = dict(config_entry.options)
         self._rescanned_objects: list[dict[str, Any]] = []
+        self._rescan_complete = True
         self._customize: list[dict[str, Any]] = []
 
     async def async_step_init(
@@ -219,8 +220,15 @@ class BACnetOptionsFlow(config_entries.OptionsFlow):
         current_keys = {_object_key(obj) for obj in current_objects}
 
         if user_input is not None:
-            # Objects the device no longer has drop out by themselves
+            # Objects the device no longer has drop out by themselves — but
+            # only when the device was read in full. After a partial read an
+            # imported object that is missing was not read, not removed.
             found = {_object_key(obj) for obj in self._rescanned_objects}
+            pool = self._rescanned_objects
+            if not self._rescan_complete:
+                unread = [o for o in current_objects if _object_key(o) not in found]
+                pool = [*pool, *unread]
+                found |= {_object_key(obj) for obj in unread}
             types = {int(t) for t in user_input.get(CONF_SELECT_TYPES, [])}
             selected_keys = (
                 (current_keys & found) - set(user_input.get(CONF_REMOVE_OBJECTS, []))
@@ -234,9 +242,7 @@ class BACnetOptionsFlow(config_entries.OptionsFlow):
             if not selected_keys:
                 errors["base"] = "no_objects_selected"
             else:
-                new_selected = _select_objects_by_key(
-                    self._rescanned_objects, selected_keys
-                )
+                new_selected = _select_objects_by_key(pool, selected_keys)
                 # Persist the updated object list on the entry's data (not
                 # options) before finishing — mirrors how the initial config
                 # flow stores selected_objects. domain_mapping/cov_overrides
@@ -255,7 +261,10 @@ class BACnetOptionsFlow(config_entries.OptionsFlow):
                 return self.async_abort(reason="cannot_connect")
 
             try:
-                self._rescanned_objects = await client.read_object_list(
+                (
+                    self._rescanned_objects,
+                    self._rescan_complete,
+                ) = await client.read_object_list_checked(
                     device_address=self._config_entry.data.get(CONF_DEVICE_ADDRESS, ""),
                     device_id=self._config_entry.data[CONF_DEVICE_ID],
                 )
@@ -265,6 +274,11 @@ class BACnetOptionsFlow(config_entries.OptionsFlow):
 
             if not self._rescanned_objects:
                 errors["base"] = "no_objects_found"
+            elif not self._rescan_complete:
+                _LOGGER.warning(
+                    "The device did not answer for every object; imported "
+                    "objects that were not read are kept"
+                )
 
         # Three fields, all empty: submitting unchanged keeps the selection.
         # Big devices made one preselected list of hundreds unusable
@@ -275,6 +289,14 @@ class BACnetOptionsFlow(config_entries.OptionsFlow):
         imported = [
             o for o in self._rescanned_objects if _object_key(o) in current_keys
         ]
+        if not self._rescan_complete:
+            # Kept because they were not read, so they have to be removable
+            # by hand: a read can stay incomplete for good, and then nothing
+            # drops out by itself any more.
+            rescanned_keys = {_object_key(o) for o in self._rescanned_objects}
+            imported += [
+                o for o in current_objects if _object_key(o) not in rescanned_keys
+            ]
         schema = vol.Schema(
             {
                 vol.Optional(CONF_ADD_OBJECTS, default=[]): _object_picker(
@@ -336,6 +358,7 @@ class BACnetOptionsFlow(config_entries.OptionsFlow):
             | set(self._current(CONF_EXTRA_PROPERTIES))
             | set(self._current(CONF_STATE_CLASSES))
             | set(self._current(CONF_METER_TYPES))
+            | set(self._current(CONF_WRITE_TARGETS))
         )
         options = {_object_key(o): _object_label(o) for o in objects}
         schema = vol.Schema(

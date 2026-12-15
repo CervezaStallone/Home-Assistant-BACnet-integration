@@ -14,6 +14,10 @@ MANUFACTURER = "BACnet"
 # Network
 CONF_LOCAL_IP = "local_ip"
 CONF_LOCAL_PORT = "local_port"
+# The device instance Home Assistant itself announces on the BACnet network,
+# drawn once when an entry is created (#264). Entries from before that have no
+# such key and keep the instance derived from local IP and port.
+CONF_LOCAL_DEVICE_INSTANCE = "local_device_instance"
 CONF_BBMD_ADDRESS = "bbmd_address"
 CONF_BBMD_TTL = "bbmd_ttl"
 CONF_USE_BBMD = "use_bbmd"
@@ -89,7 +93,17 @@ METER_TYPE_CHOICES = [STATE_CLASS_AUTO, "water", "gas"]
 # Defaults
 # ---------------------------------------------------------------------------
 DEFAULT_PORT = 47808  # 0xBAC0 — standard BACnet/IP port
+# Where our own device instance comes from: the high end of the BACnet
+# instance space, unlikely to collide with real building automation devices.
+LOCAL_DEVICE_INSTANCE_MIN = 3900000
+LOCAL_DEVICE_INSTANCE_MAX = 4194302
 DEFAULT_BBMD_TTL = 900  # seconds (15 min)
+# Register-Foreign-Device carries the TTL in two bytes, and BACpypes3 refuses
+# a TTL of zero or less, so these are the bounds the device can be told.
+MIN_BBMD_TTL = 1  # seconds
+MAX_BBMD_TTL = 65535  # seconds (16-bit field, ASHRAE 135 Annex J.2.5)
+MIN_LOCAL_PORT = 1  # 0 means "any free port": a different one at every start
+MAX_LOCAL_PORT = 65535
 DEFAULT_POLLING_INTERVAL = 30  # seconds
 # Polling always runs (COV only adds faster updates in between), so a very
 # short interval loads every device and the network for little gain.

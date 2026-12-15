@@ -1521,6 +1521,48 @@ class TestReadAnyProperty:
         with pytest.raises(BACnetPropertyError, match="unrecognized-service"):
             self._read(client, "minimumOnTime")
 
+    @pytest.mark.parametrize("marker", ["-no object class-", "-no property type-"])
+    def test_undecodable_answer_raises(self, marker):
+        """BACpypes3 answers with a marker string when it has no type for the
+        property; that is not the value."""
+        from custom_components.bacnet.bacnet_client import BACnetPropertyError
+
+        client = self._client({"5000": marker})
+        with pytest.raises(BACnetPropertyError, match="cannot decode"):
+            self._read(client, "5000")
+
+    def test_character_string_that_reads_like_a_marker_is_a_value(self):
+        """A device may describe an object as "-no object class-"; a real
+        character string is not the library's marker."""
+        from bacpypes3.primitivedata import CharacterString
+
+        client = self._client({"description": CharacterString("-no object class-")})
+        assert self._read(client, "description") == "-no object class-"
+
+
+class TestSafeReadMarker:
+    """_safe_read feeds the coordinator; a marker string there would be stored
+    as if it were the value of the point."""
+
+    def _client(self, values):
+        client = BACnetClient(local_ip="127.0.0.1", local_port=47816)
+        client._app = _FakeReadApp(values)
+        return client
+
+    def test_marker_becomes_no_value(self):
+        client = self._client({"presentValue": "-no property type-"})
+        assert (
+            asyncio.run(client.read_property("192.168.1.1", 2, 1, "presentValue"))
+            is None
+        )
+
+    def test_character_string_value_is_kept(self):
+        from bacpypes3.primitivedata import CharacterString
+
+        client = self._client({"objectName": CharacterString("-no property type-")})
+        value = asyncio.run(client.read_property("192.168.1.1", 2, 1, "objectName"))
+        assert str(value) == "-no property type-"
+
 
 def test_write_other_property_uses_its_datatype_and_no_priority():
     from bacpypes3.primitivedata import Unsigned
@@ -1541,6 +1583,52 @@ def test_write_other_property_uses_its_datatype_and_no_priority():
     call = client._app.calls[0]
     assert type(call["value"]) is Unsigned and call["value"] == 30
     assert "priority" not in call
+
+
+@pytest.mark.parametrize("marker", ["-no object class-", "-no property type-"])
+def test_write_not_sent_by_the_library_is_a_failure(marker, caplog):
+    """BACpypes3 gives up before building the request when it has no type for
+    the property, and returns a marker string. Nothing reached the device, so
+    the write must not report success."""
+
+    class _NoTypeApp:
+        async def write_property(self, *args, **kwargs):
+            return marker
+
+    client = BACnetClient(local_ip="127.0.0.1", local_port=47817)
+    client._app = _NoTypeApp()
+    with caplog.at_level(logging.ERROR, logger="custom_components.bacnet"):
+        result = asyncio.run(
+            client.write_property(
+                device_address="192.168.1.1",
+                object_type=OBJECT_TYPE_ANALOG_VALUE,
+                instance=1,
+                property_name="5000",
+                value=1.0,
+            )
+        )
+    assert result is False
+    assert "was not sent" in caplog.text
+
+
+def test_write_that_answers_none_still_succeeds():
+    """A write BACpypes3 accepted returns None (no ACK payload); that is the
+    normal path and must stay a success."""
+
+    client = BACnetClient(local_ip="127.0.0.1", local_port=47818)
+    client._app = _FakeApp()
+    assert (
+        asyncio.run(
+            client.write_property(
+                device_address="192.168.1.1",
+                object_type=OBJECT_TYPE_ANALOG_VALUE,
+                instance=1,
+                property_name="presentValue",
+                value=1.0,
+            )
+        )
+        is True
+    )
 
 
 def test_write_without_answer_times_out(monkeypatch, caplog):
@@ -1993,3 +2081,104 @@ class TestRequestThrottle:
             assert len(client._app.sent) == bc.MAX_OUTSTANDING_REQUESTS
 
         asyncio.run(run())
+
+
+class TestObjectListCompleteness:
+    """read_object_list_checked() says whether the device was read in full,
+    so a rescan can tell an object that is gone from one that was not read."""
+
+    def _read(self, app_read, metadata=None):
+        import asyncio
+        from unittest.mock import AsyncMock, MagicMock
+
+        client = BACnetClient(local_ip="127.0.0.1", local_port=47814)
+        client._app = MagicMock()
+        client._app.read_property = app_read
+
+        async def _metadata(_address, wanted):
+            keys = [f"{o['object_type']}:{o['instance']}" for o in wanted]
+            return {k: (metadata or {}).get(k, {"key": k}) for k in keys}
+
+        client.read_objects_metadata = AsyncMock(side_effect=_metadata)
+        return asyncio.run(client.read_object_list_checked("192.168.1.50", 1))
+
+    def test_a_bulk_read_is_complete(self):
+        async def read(_addr, _oid, _prop, array_index=None):
+            return [("analog-input", 1), ("analog-input", 2)]
+
+        objects, complete = self._read(read)
+        assert len(objects) == 2
+        assert complete is True
+
+    def test_a_skipped_element_makes_the_list_incomplete(self):
+        async def read(_addr, _oid, _prop, array_index=None):
+            if array_index is None:
+                raise RuntimeError("segmentation not supported")
+            if array_index == 0:
+                return 3
+            if array_index == 2:
+                raise TimeoutError
+            return ("analog-input", array_index)
+
+        objects, complete = self._read(read)
+        assert len(objects) == 2
+        assert complete is False
+
+    def test_unreadable_metadata_makes_the_list_incomplete(self):
+        async def read(_addr, _oid, _prop, array_index=None):
+            return [("analog-input", 1), ("analog-input", 2)]
+
+        objects, complete = self._read(read, metadata={"0:2": None})
+        assert len(objects) == 1
+        assert complete is False
+
+    def test_no_list_at_all_is_not_complete(self):
+        async def read(_addr, _oid, _prop, array_index=None):
+            raise TimeoutError
+
+        assert self._read(read) == ([], False)
+
+
+class TestCovFailureLogsMaskTheAddress:
+    """Every other log line masks the device address; the COV failure lines
+    printed it in full, at WARNING, where it ends up in pasted bug reports."""
+
+    def _log(self, caplog, subscribe):
+        import asyncio
+        import logging
+        from unittest.mock import MagicMock
+
+        client = BACnetClient(local_ip="127.0.0.1", local_port=47814)
+        client._app = MagicMock()
+        client._app.change_of_value = MagicMock(side_effect=RuntimeError("boom"))
+        client._app.request = MagicMock(side_effect=RuntimeError("boom"))
+        with caplog.at_level(logging.INFO, logger="custom_components.bacnet"):
+            assert asyncio.run(subscribe(client)) is None
+        return caplog.text
+
+    def test_cov_subscription(self, caplog):
+        text = self._log(
+            caplog,
+            lambda client: client.subscribe_cov(
+                device_address="192.168.1.50",
+                object_type=0,
+                instance=1,
+                callback=lambda *a: None,
+            ),
+        )
+        assert "192.x.x.50" in text
+        assert "192.168.1.50" not in text
+
+    def test_cov_property_subscription(self, caplog):
+        text = self._log(
+            caplog,
+            lambda client: client.subscribe_cov_property(
+                device_address="192.168.1.50",
+                object_type=0,
+                instance=1,
+                property_name="units",
+                callback=lambda *a: None,
+            ),
+        )
+        assert "192.x.x.50" in text
+        assert "192.168.1.50" not in text

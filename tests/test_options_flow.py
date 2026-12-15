@@ -28,6 +28,7 @@ from custom_components.bacnet.const import (
     CONF_METER_TYPES,
     CONF_SELECTED_OBJECTS,
     CONF_STATE_CLASSES,
+    CONF_WRITE_TARGETS,
     METER_TYPE_CHOICES,
     STATE_CLASS_CHOICES,
 )
@@ -95,6 +96,26 @@ class TestPickObjects:
         )
         result = _run(flow.async_step_domain_mapping(), monkeypatch)
         assert result["fields"][CONF_CUSTOMIZE_OBJECTS] == ["0:3"]
+
+    def test_a_write_target_counts_as_a_customisation(self, monkeypatch):
+        """#236: an object whose only customisation is a write target was not
+        preselected, so submitting the picker as offered deleted it."""
+        flow = _flow([_AI, _AV_SP], options={CONF_WRITE_TARGETS: {"2:4": "8"}})
+        result = _run(flow.async_step_domain_mapping(), monkeypatch)
+        assert result["fields"][CONF_CUSTOMIZE_OBJECTS] == ["2:4"]
+
+    def test_submitting_the_picker_unchanged_keeps_a_write_target(self, monkeypatch):
+        flow = _flow([_AV_SP], options={CONF_WRITE_TARGETS: {"2:4": "8"}})
+        preselected = _run(flow.async_step_domain_mapping(), monkeypatch)["fields"][
+            CONF_CUSTOMIZE_OBJECTS
+        ]
+        result = _run(
+            flow.async_step_domain_mapping({CONF_CUSTOMIZE_OBJECTS: preselected}),
+            monkeypatch,
+        )
+        # Preselected, so the user lands on the per-object form instead of
+        # losing the setting to an empty pick.
+        assert result["step_id"] == "customize_objects"
 
     def test_picking_nothing_resets_selected_but_keeps_removed_leftovers(
         self, monkeypatch
@@ -374,7 +395,7 @@ _NEW_AI = {"object_type": 0, "instance": 9, "object_name": "New"}
 _NEW_BO = {"object_type": 4, "instance": 7, "object_name": "Pump"}
 
 
-def _rescan(monkeypatch, user_input=None, device=None):
+def _rescan(monkeypatch, user_input=None, device=None, complete=True):
     """Run the rescan step on an entry with _AI and _BV_COMMANDABLE imported."""
     from custom_components.bacnet import options_flow as of
 
@@ -388,11 +409,11 @@ def _rescan(monkeypatch, user_input=None, device=None):
     }
     found = device or [_AI, _BV_COMMANDABLE, _NEW_AI, _NEW_BO]
 
-    async def _read_object_list(**_):
-        return found
+    async def _read_object_list_checked(**_):
+        return found, complete
 
-    flow._config_entry.runtime_data.coordinator.client.read_object_list = (
-        _read_object_list
+    flow._config_entry.runtime_data.coordinator.client.read_object_list_checked = (
+        _read_object_list_checked
     )
     monkeypatch.setattr(of.cv, "multi_select", lambda options: ("multi", options))
     shown = {}
@@ -564,3 +585,38 @@ def test_customize_from_the_menu_keeps_the_settings(monkeypatch):
     )
     assert result["data"]["polling_interval"] == 60
     assert result["data"][CONF_ENABLE_COV] is False
+
+
+def test_rescan_keeps_an_imported_object_the_device_did_not_answer_for(monkeypatch):
+    """A partial read is not a shorter device: the object list fallback skips
+    an element that times out and an object whose metadata cannot be read is
+    left out. Submitting the form unchanged then deleted those objects, with
+    their entities, although the device still has them."""
+    flow, _ = _rescan(monkeypatch, {}, device=[_AI, _NEW_AI], complete=False)
+    assert sorted(_saved(flow)) == [(0, 3), (5, 2)]
+    saved = flow.hass.config_entries.async_update_entry.call_args.kwargs["data"]
+    assert _BV_COMMANDABLE in saved[CONF_SELECTED_OBJECTS]  # as it was stored
+
+
+def _removable(shown):
+    fields = {k.key: v for k, v in shown["data_schema"].items()}
+    _, config = fields["remove_objects"]
+    return [o["value"] for o in config["options"]]
+
+
+def test_an_unread_object_can_still_be_removed_by_hand(monkeypatch):
+    """A read can stay incomplete for good (one object whose metadata never
+    comes back). Nothing drops out by itself then, so an object that really
+    is gone from the device must be offered for removal."""
+    _, shown = _rescan(monkeypatch, device=[_AI, _NEW_AI], complete=False)
+    assert _removable(shown) == ["0:3", "5:2"]
+
+    flow, _ = _rescan(
+        monkeypatch, {"remove_objects": ["5:2"]}, device=[_AI, _NEW_AI], complete=False
+    )
+    assert _saved(flow) == [(0, 3)]
+
+
+def test_after_a_complete_read_only_read_objects_are_offered_for_removal(monkeypatch):
+    _, shown = _rescan(monkeypatch, device=[_AI, _NEW_AI])
+    assert _removable(shown) == ["0:3"]

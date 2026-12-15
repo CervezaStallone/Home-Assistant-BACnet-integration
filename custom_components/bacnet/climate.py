@@ -179,8 +179,14 @@ class BACnetClimate(BACnetEntity, ClimateEntity, RestoreEntity):
         temperature = kwargs.get(ATTR_TEMPERATURE)
         if temperature is None:
             return
-        await self.async_write_present_value(float(temperature))
+        # Flag first: the post-write refresh renders the new state.
+        relinquished = self._relinquished
         self._relinquished = False
+        try:
+            await self.async_write_present_value(float(temperature))
+        except Exception:
+            self._relinquished = relinquished
+            raise
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         """Set HVAC mode.

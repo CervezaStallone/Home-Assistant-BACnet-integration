@@ -612,3 +612,50 @@ async def test_extra_properties_alarms_and_read_property(hass: HomeAssistant) ->
     assert result == {
         switch: {"object": "4:2", "property": "minimumOnTime", "value": 300}
     }
+
+
+async def test_bbmd_ttl_bounds_in_reconfigure(hass: HomeAssistant) -> None:
+    """BACpypes3 refuses a TTL of zero or less, and it does so after the UDP
+    port is taken; above 65535 the two-byte BVLL field truncates (65536
+    registers with a TTL of 0). Neither value may reach connect()."""
+    entry = await _setup(hass)
+    from homeassistant.config_entries import SOURCE_RECONFIGURE
+
+    for ttl in (0, 65536):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_RECONFIGURE, "entry_id": entry.entry_id}
+        )
+        with pytest.raises(vol.Invalid):  # vol.Range rejects before the step runs
+            await hass.config_entries.flow.async_configure(
+                result["flow_id"],
+                {
+                    "local_ip": "",
+                    "local_port": 47808,
+                    "device_address": "192.168.1.77",
+                    "use_bbmd": True,
+                    "bbmd_address": "192.168.1.1:47808",
+                    "bbmd_ttl": ttl,
+                },
+            )
+
+
+async def test_local_port_bounds_in_reconfigure(hass: HomeAssistant) -> None:
+    """Port 0 binds a different port at every start; above 65535 the bind
+    raises OverflowError. Neither value may reach connect()."""
+    entry = await _setup(hass)
+    from homeassistant.config_entries import SOURCE_RECONFIGURE
+
+    for port in (0, 65536):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_RECONFIGURE, "entry_id": entry.entry_id}
+        )
+        with pytest.raises(vol.Invalid):  # vol.Range rejects before the step runs
+            await hass.config_entries.flow.async_configure(
+                result["flow_id"],
+                {
+                    "local_ip": "",
+                    "local_port": port,
+                    "device_address": "192.168.1.77",
+                    "use_bbmd": False,
+                },
+            )

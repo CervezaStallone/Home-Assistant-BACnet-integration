@@ -327,12 +327,19 @@ class BACnetPropertyError(Exception):
     """The device returned an error for a property read, or didn't answer."""
 
 
+# The choices of BACpypes3's LogRecordLogDatum that carry a logged value. The
+# names must match that class (bacpypes3/basetypes.py): a name it does not have
+# is never found, so those records are silently dropped. Its other choices —
+# logStatus, nullValue, failure, timeChange — are bookkeeping, not data points.
+# anyValue is left out on purpose: it holds an undecoded Any, whose type only
+# the logged property knows, so there is no value to give without that.
 _TREND_VALUE_CHOICES = (
     "realValue",
     "unsignedValue",
-    "signedValue",
+    "integerValue",
     "booleanValue",
-    "enumValue",
+    "enumeratedValue",
+    "bitstringValue",
 )
 
 
@@ -348,18 +355,36 @@ def _trend_record(record: Any) -> dict[str, Any] | None:
     hour, minute, second, _ = record.timestamp.time
     if 255 in (year, month, day, hour, minute, second):
         return None  # wildcard timestamp: not a point in time
-    value = getattr(datum, choice)
-    if choice == "realValue":
-        value = float(f"{float(value):.7g}")
-    elif choice == "booleanValue":
-        value = bool(value)
-    else:
-        value = int(value)
+    # _coerce_value knows each of these types: it turns a bit string into a
+    # list of booleans (int() would raise) and maps a non-finite Real to None,
+    # as it does for a present value.
+    value = BACnetClient._coerce_value(getattr(datum, choice))
+    if isinstance(value, float):
+        value = float(f"{value:.7g}")  # strip float32 noise
     return {
         "time": f"{year + 1900:04d}-{month:02d}-{day:02d}"
         f"T{hour:02d}:{minute:02d}:{second:02d}",
         "value": value,
     }
+
+
+# What BACpypes3 answers instead of a value when its vendor table has no class
+# for the object type, or no type for the property (service/object.py 152, 159,
+# 349, 354, 1252, 1259). A write returns it before a request is even built, so
+# nothing reaches the device; a read returns it after the device answered, so it
+# would land in our data as if it were the value. Both are failures.
+_NO_TYPE_MARKERS = frozenset({"-no object class-", "-no property type-"})
+
+
+def _library_has_no_type(result: Any) -> bool:
+    """Whether *result* is BACpypes3's "I have no type for this" answer.
+
+    The marker is a plain ``str``; a real character-string property comes back
+    as ``CharacterString``, which is a ``str`` subclass but not ``str`` itself,
+    so a device whose description happens to read "-no object class-" is not
+    mistaken for a failure.
+    """
+    return type(result) is str and result in _NO_TYPE_MARKERS
 
 
 def _property_to_json(value: Any) -> Any:
@@ -426,6 +451,10 @@ _SCHEDULE_READ_TIMEOUT = 60.0
 # Longer than BACpypes3's own retries (3 s x 4 sends), so a write the device
 # answers late is not reported as failed.
 _WRITE_TIMEOUT = 15.0
+# How long a COV cancel waits for BACpypes3 to tell the device before the
+# reader task is cancelled outright (#29). A device that is gone costs this
+# much per subscription, so callers cancel their subscriptions together.
+_COV_CANCEL_TIMEOUT = 10.0
 _SCHEDULE_PROPERTIES = (
     "presentValue",
     "scheduleDefault",
@@ -492,7 +521,11 @@ def _time_to_json(time: Time) -> str:
 def _time_from_json(data: Any) -> Time:
     """ "HH:MM[:SS[.hh]]" with "*" wildcards -> BACnet Time."""
     if isinstance(data, int):
-        # YAML 1.1 reads an unquoted 22:00:00 as the sexagesimal int 79200.
+        # YAML 1.1 reads an unquoted 22:00:00 as the sexagesimal int 79200,
+        # and an unquoted 22:00 as 1320. Such a value has no leading zero, so
+        # HH:MM:SS is at least 3600 and HH:MM is below it.
+        if data < 3600:
+            return Time((*divmod(data, 60), 0, 0))
         minutes, second = divmod(data, 60)
         return Time((*divmod(minutes, 60), second, 0))
     main, _, hundredths = str(data).strip().partition(".")
@@ -628,7 +661,9 @@ def _calendar_entry_to_json(entry: CalendarEntry) -> dict[str, Any]:
         return {"date": _date_to_json(entry.date)}
     if entry.dateRange is not None:
         return {"date_range": _date_range_to_json(entry.dateRange)}
-    month, week, weekday = bytes(entry.weekNDay)
+    # BACpypes3 spells this choice "weeknday" (CalendarEntry._elements);
+    # entry.weekNDay raises AttributeError, which crashed the whole read.
+    month, week, weekday = bytes(entry.weeknday)
     return {
         "week_n_day": {
             "month": _wild(month),
@@ -645,7 +680,7 @@ def _calendar_entry_from_json(data: Any) -> CalendarEntry:
         return CalendarEntry(dateRange=_date_range_from_json(data["date_range"]))
     wnd = data["week_n_day"]
     return CalendarEntry(
-        weekNDay=WeekNDay(
+        weeknday=WeekNDay(
             bytes(
                 _unwild(wnd.get(key)) for key in ("month", "week_of_month", "weekday")
             )
@@ -927,21 +962,31 @@ class BACnetClient:
                 _mask_address(bbmd_address),
             )
             self._app = ForeignApplication(device_object, local_addr)
-            bbmd_addr = IPv4Address(bbmd_address)
-            self._app.register(bbmd_addr, bbmd_ttl)
+            try:
+                bbmd_addr = IPv4Address(bbmd_address)
+                self._app.register(bbmd_addr, bbmd_ttl)
+            except Exception:
+                # The application already holds the UDP port; without this the
+                # port stays bound until Home Assistant restarts, so even a
+                # corrected address or TTL can't connect ("could not be bound").
+                self._close_app_quietly()
+                raise
             _LOGGER.info(
-                "BACnet Foreign Device registered with BBMD at %s (TTL=%ds)",
+                "BACnet Foreign Device registered with BBMD at %s "
+                "(TTL=%ds, device instance %d)",
                 _mask_address(bbmd_address),
                 bbmd_ttl,
+                self._device_instance,
             )
         else:
             _LOGGER.debug("Creating Normal BACnet application on %s", local_addr)
             self._app = NormalApplication(device_object, local_addr)
             self._set_broadcast_address()
             _LOGGER.info(
-                "BACnet client connected on %s (type=%s)",
+                "BACnet client connected on %s (type=%s, device instance %d)",
                 local_addr,
                 type(self._app).__name__,
+                self._device_instance,
             )
 
         _throttle_requests(
@@ -956,14 +1001,17 @@ class BACnetClient:
             await self._wait_for_transport()
         except Exception:
             # Transport failed — clean up the app so the port is released.
-            try:
-                self._app.close()
-            except Exception:
-                _LOGGER.debug(
-                    "Error closing app after transport failure", exc_info=True
-                )
-            self._app = None
+            self._close_app_quietly()
             raise
+
+    def _close_app_quietly(self) -> None:
+        """Drop a half-built application and release its UDP port."""
+        try:
+            if self._app is not None:
+                self._app.close()
+        except Exception:
+            _LOGGER.debug("Error closing app during connect cleanup", exc_info=True)
+        self._app = None
 
     def _set_broadcast_address(self) -> None:
         """Give an app bound to 0.0.0.0 the subnet broadcast of the interface.
@@ -1367,9 +1415,9 @@ class BACnetClient:
 
         addr = Address(device_address)
         _LOGGER.debug(
-            "read_device_info: address=%s (parsed=%r), known_id=%s, app=%s",
+            "read_device_info: address=%s (parsed=%s), known_id=%s, app=%s",
             _mask_address(device_address),
-            addr,
+            _mask_address(repr(addr)),
             known_device_id,
             type(self._app).__name__,
         )
@@ -1468,7 +1516,7 @@ class BACnetClient:
 
     async def _read_object_list_property(
         self, addr: Address, device_oid: ObjectIdentifier, device_address: str
-    ) -> list | None:
+    ) -> tuple[list | None, bool]:
         """Read the objectList property, with automatic fallback.
 
         Strategy:
@@ -1478,7 +1526,9 @@ class BACnetClient:
            (Clause 12.19): read objectList[0] for the array length, then
            read each element individually via objectList[1]…objectList[N].
 
-        Returns the list of object identifiers, or None on failure.
+        Returns the list of object identifiers (None on failure) and whether
+        it is complete: the element-by-element fallback skips an element it
+        cannot read, so its list can be shorter than the device's.
         """
         assert self._app is not None
 
@@ -1495,7 +1545,7 @@ class BACnetClient:
                     "Bulk objectList read succeeded for %s",
                     _mask_address(device_address),
                 )
-                return list(result)
+                return list(result), True
         except asyncio.CancelledError:
             raise
         except (TimeoutError, ErrorRejectAbortNack, Exception) as exc:  # noqa: BLE001
@@ -1519,7 +1569,7 @@ class BACnetClient:
                     _mask_address(device_address),
                     count_raw,
                 )
-                return None
+                return None, False
             count = int(count_raw)
             _LOGGER.debug(
                 "objectList[0] = %d for %s",
@@ -1535,7 +1585,7 @@ class BACnetClient:
                 exc,
                 type(exc).__name__,
             )
-            return None
+            return None, False
 
         object_list: list = []
         for idx in range(1, count + 1):
@@ -1578,7 +1628,7 @@ class BACnetClient:
             count,
             _mask_address(device_address),
         )
-        return object_list
+        return object_list, len(object_list) == count
 
     async def read_object_list(
         self, device_address: str, device_id: int
@@ -1589,6 +1639,18 @@ class BACnetClient:
         statusFlags, outOfService. We also detect if the object is commandable.
 
         Returns a list of object dicts ready for storage in the config entry.
+        """
+        objects, _ = await self.read_object_list_checked(device_address, device_id)
+        return objects
+
+    async def read_object_list_checked(
+        self, device_address: str, device_id: int
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """read_object_list(), plus whether the list is complete.
+
+        Not complete means the device has objects that are not in the result:
+        an objectList element or an object's metadata could not be read. An
+        object missing from such a list is not gone from the device.
         """
         if self._app is None:
             raise RuntimeError("Client not connected")
@@ -1607,13 +1669,13 @@ class BACnetClient:
             _mask_address(device_address),
             device_id,
         )
-        object_list = await self._read_object_list_property(
+        object_list, complete = await self._read_object_list_property(
             addr, device_oid, device_address
         )
 
         if object_list is None:
             _LOGGER.warning("objectList is None for device %s", device_id)
-            return objects
+            return objects, False
 
         try:
             list_len = len(object_list) if hasattr(object_list, "__len__") else -1
@@ -1634,6 +1696,7 @@ class BACnetClient:
                 _LOGGER.warning(
                     "Skipping unparseable objectList entry %r: %s", oid, exc
                 )
+                complete = False
                 continue
 
             # Convert to plain int — ObjectType is an int subclass with
@@ -1657,14 +1720,17 @@ class BACnetClient:
             for key in (f"{o['object_type']}:{o['instance']}" for o in wanted)
             if metadata.get(key) is not None
         ]
+        if len(objects) < len(wanted):
+            complete = False
 
         _LOGGER.info(
-            "Read %d supported objects from device %s (%d)",
+            "Read %d supported objects from device %s (%d)%s",
             len(objects),
             _mask_address(device_address),
             device_id,
+            "" if complete else " — the list is incomplete",
         )
-        return objects
+        return objects, complete
 
     async def read_objects_metadata(
         self, device_address: str, objects: list[dict[str, Any]]
@@ -1894,6 +1960,15 @@ class BACnetClient:
             # read_property may also RETURN an error object instead of raising
             if isinstance(result, ErrorRejectAbortNack):
                 return None
+            # ...or a marker string when it cannot decode what the device sent
+            if _library_has_no_type(result):
+                _LOGGER.debug(
+                    "No value for %s of %s: BACpypes3 answered %s",
+                    prop_name,
+                    oid,
+                    result,
+                )
+                return None
             return result
         except TimeoutError:
             return None
@@ -1979,6 +2054,11 @@ class BACnetClient:
             raise BACnetPropertyError(str(exc)) from exc
         if isinstance(result, ErrorRejectAbortNack):
             raise BACnetPropertyError(str(result))
+        if _library_has_no_type(result):
+            raise BACnetPropertyError(
+                f"BACpypes3 cannot decode {property_name} of this object type "
+                f"({result}); the device answered, but the value is unreadable"
+            )
         return _property_to_json(result)
 
     async def read_trend_log(
@@ -2026,6 +2106,10 @@ class BACnetClient:
             raise BACnetPropertyError(str(exc)) from exc
         if isinstance(result, ErrorRejectAbortNack):
             raise BACnetPropertyError(str(result))
+        if _library_has_no_type(result):
+            raise BACnetPropertyError(
+                f"BACpypes3 cannot decode the log buffer of this device ({result})"
+            )
         if not isinstance(result, list):
             raise BACnetPropertyError(f"unexpected answer: {result!r}")
         records = [r for r in map(_trend_record, result) if r is not None]
@@ -2469,6 +2553,21 @@ class BACnetClient:
                 )
                 return False
 
+            # BACpypes3 gives up before building a request when its vendor table
+            # has no type for the property, and says so with a marker string.
+            if _library_has_no_type(result):
+                _LOGGER.error(
+                    "Write for %s:%d.%s = %s was not sent: BACpypes3 has no type "
+                    "for that property (%s). A proprietary property needs a "
+                    "vendor definition BACpypes3 does not ship.",
+                    type_str,
+                    instance,
+                    property_name,
+                    value,
+                    result,
+                )
+                return False
+
             _LOGGER.debug("Write successful")
             return True
 
@@ -2822,7 +2921,10 @@ class BACnetClient:
 
         try:
             _LOGGER.debug(
-                "Subscribing to COV for %s:%d at %s", type_str, instance, device_address
+                "Subscribing to COV for %s:%d at %s",
+                type_str,
+                instance,
+                _mask_address(device_address),
             )
 
             task = asyncio.create_task(
@@ -2859,7 +2961,7 @@ class BACnetClient:
                     "COV subscription timed out for %s:%d at %s. Falling back to polling.",
                     type_str,
                     instance,
-                    device_address,
+                    _mask_address(device_address),
                 )
                 if not task.done():
                     task.cancel()
@@ -2868,7 +2970,7 @@ class BACnetClient:
                     except (asyncio.CancelledError, Exception):
                         _LOGGER.debug(
                             "Error awaiting cancelled COV task for %s",
-                            sub_key,
+                            _mask_address(sub_key),
                             exc_info=True,
                         )
                 self._cov_tasks.pop(sub_key, None)
@@ -2881,7 +2983,7 @@ class BACnetClient:
                     "COV subscription rejected for %s:%d at %s. Falling back to polling.",
                     type_str,
                     instance,
-                    device_address,
+                    _mask_address(device_address),
                 )
                 self._cov_tasks.pop(sub_key, None)
                 self._cov_stop_events.pop(sub_key, None)
@@ -2895,7 +2997,7 @@ class BACnetClient:
                 "COV subscription failed for %s:%d at %s: %s. Falling back to polling.",
                 type_str,
                 instance,
-                device_address,
+                _mask_address(device_address),
                 exc,
             )
             self._cov_tasks.pop(sub_key, None)
@@ -2974,20 +3076,24 @@ class BACnetClient:
                             changes[extra_key] = self._coerce_value(extra_val)
                     except TimeoutError:
                         pass
-                    _LOGGER.debug("COV notification %s: %s", sub_key, changes)
+                    _LOGGER.debug(
+                        "COV notification %s: %s", _mask_address(sub_key), changes
+                    )
                     try:
                         callback(obj_key, changes)
                     except Exception:
-                        _LOGGER.exception("Error in COV callback for %s", sub_key)
+                        _LOGGER.exception(
+                            "Error in COV callback for %s", _mask_address(sub_key)
+                        )
         except asyncio.CancelledError:
-            _LOGGER.debug("COV task cancelled for %s", sub_key)
+            _LOGGER.debug("COV task cancelled for %s", _mask_address(sub_key))
         except _CovRenewalFailed as exc:
             self._cov_tasks.pop(sub_key, None)
             self._cov_stop_events.pop(sub_key, None)
             _LOGGER.info(
                 "COV renewal failed for %s (%s); it is subscribed again after "
                 "the next successful poll",
-                sub_key,
+                _mask_address(sub_key),
                 exc,
             )
         except (ErrorRejectAbortNack, Exception) as exc:
@@ -3008,12 +3114,14 @@ class BACnetClient:
             if any(r in exc_str for r in _KNOWN_COV_REJECTIONS):
                 _LOGGER.debug(
                     "COV not supported by device for %s (falling back to polling): %s",
-                    sub_key,
+                    _mask_address(sub_key),
                     exc,
                 )
             else:
                 _LOGGER.warning(
-                    "COV task ended unexpectedly for %s", sub_key, exc_info=True
+                    "COV task ended unexpectedly for %s",
+                    _mask_address(sub_key),
+                    exc_info=True,
                 )
         finally:
             if renewal_failed is not None:
@@ -3037,7 +3145,7 @@ class BACnetClient:
         if stop_event is not None:
             stop_event.set()
             try:
-                await asyncio.wait_for(asyncio.shield(task), timeout=10.0)
+                await asyncio.wait_for(asyncio.shield(task), _COV_CANCEL_TIMEOUT)
             except TimeoutError:
                 pass
             except asyncio.CancelledError:
@@ -3049,7 +3157,7 @@ class BACnetClient:
                 await task
             except asyncio.CancelledError:
                 pass
-        _LOGGER.debug("COV unsubscribed: %s", sub_key)
+        _LOGGER.debug("COV unsubscribed: %s", _mask_address(sub_key))
 
     @staticmethod
     async def _get_value_or_stop(
@@ -3222,7 +3330,7 @@ class BACnetClient:
                     property_name,
                     type_str,
                     instance,
-                    device_address,
+                    _mask_address(device_address),
                 )
                 if not task.done():
                     task.cancel()
@@ -3231,7 +3339,7 @@ class BACnetClient:
                     except (asyncio.CancelledError, Exception):
                         _LOGGER.debug(
                             "Error awaiting cancelled COV task for %s",
-                            sub_key,
+                            _mask_address(sub_key),
                             exc_info=True,
                         )
                 self._cov_property_tasks.pop(sub_key, None)
@@ -3245,7 +3353,7 @@ class BACnetClient:
                     property_name,
                     type_str,
                     instance,
-                    device_address,
+                    _mask_address(device_address),
                 )
                 self._cov_property_tasks.pop(sub_key, None)
                 self._cov_property_stop_events.pop(sub_key, None)
@@ -3265,7 +3373,7 @@ class BACnetClient:
                 property_name,
                 type_str,
                 instance,
-                device_address,
+                _mask_address(device_address),
                 exc,
             )
             self._cov_property_tasks.pop(sub_key, None)
@@ -3303,23 +3411,27 @@ class BACnetClient:
                     prop_id, value = result
                     coerced = self._coerce_cov_property_value(property_name, value)
                     _LOGGER.debug(
-                        "COV-Property notification %s: %s=%r", sub_key, prop_id, coerced
+                        "COV-Property notification %s: %s=%r",
+                        _mask_address(sub_key),
+                        prop_id,
+                        coerced,
                     )
                     try:
                         callback(obj_key, property_name, coerced)
                     except Exception:
                         _LOGGER.exception(
-                            "Error in COV-Property callback for %s", sub_key
+                            "Error in COV-Property callback for %s",
+                            _mask_address(sub_key),
                         )
         except asyncio.CancelledError:
-            _LOGGER.debug("COV-Property task cancelled for %s", sub_key)
+            _LOGGER.debug("COV-Property task cancelled for %s", _mask_address(sub_key))
         except _CovRenewalFailed as exc:
             self._cov_property_tasks.pop(sub_key, None)
             self._cov_property_stop_events.pop(sub_key, None)
             _LOGGER.info(
                 "COV-Property renewal failed for %s (%s); it is subscribed "
                 "again after the next successful poll",
-                sub_key,
+                _mask_address(sub_key),
                 exc,
             )
         except (ErrorRejectAbortNack, Exception) as exc:  # noqa: BLE001
@@ -3330,7 +3442,7 @@ class BACnetClient:
             _LOGGER.debug(
                 "COV-Property not supported by device for %s (falling back to "
                 "ReadProperty refresh): %s",
-                sub_key,
+                _mask_address(sub_key),
                 exc,
             )
         finally:
@@ -3350,7 +3462,7 @@ class BACnetClient:
         if stop_event is not None:
             stop_event.set()
             try:
-                await asyncio.wait_for(asyncio.shield(task), timeout=10.0)
+                await asyncio.wait_for(asyncio.shield(task), _COV_CANCEL_TIMEOUT)
             except TimeoutError:
                 pass
             except asyncio.CancelledError:
@@ -3362,7 +3474,7 @@ class BACnetClient:
                 await task
             except asyncio.CancelledError:
                 pass
-        _LOGGER.debug("COV-Property unsubscribed: %s", sub_key)
+        _LOGGER.debug("COV-Property unsubscribed: %s", _mask_address(sub_key))
 
     async def unsubscribe_all_cov_property(self) -> None:
         """Cancel all COV-Property subscriptions."""

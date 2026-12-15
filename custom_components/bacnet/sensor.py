@@ -262,7 +262,7 @@ class BACnetTrendLogSensor(BACnetEntity, SensorEntity):
         return {
             **super().extra_state_attributes,
             "bacnet_log_enabled": self.coordinator.get_object_value(
-                self._obj_key, "logEnable"
+                self._obj_key, "enable"
             ),
         }
 

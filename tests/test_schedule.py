@@ -18,6 +18,7 @@ from bacpypes3.basetypes import (
     SpecialEvent,
     SpecialEventPeriod,
     TimeValue,
+    WeekNDay,
 )
 from bacpypes3.constructeddata import AnyAtomic
 from bacpypes3.primitivedata import (
@@ -136,6 +137,22 @@ class TestCodec:
     def test_time_accepts_short_form_and_yaml_sexagesimal(self):
         assert tuple(bc._time_from_json("6:30")) == (6, 30, 0, 0)
         assert tuple(bc._time_from_json(79200)) == (22, 0, 0, 0)
+        # Unquoted in YAML: 22:00 is read as 1320 and 8:30 as 510.
+        assert tuple(bc._time_from_json(1320)) == (22, 0, 0, 0)
+        assert tuple(bc._time_from_json(510)) == (8, 30, 0, 0)
+        assert tuple(bc._time_from_json(3600)) == (1, 0, 0, 0)
+
+    def test_week_n_day_round_trip(self):
+        """ "3rd Monday in May" and "last Monday in May" — the ordinary way to
+        write a recurring holiday. BACpypes3 spells the choice "weeknday", so
+        reading one used to raise AttributeError and writing one was refused.
+        """
+        for raw in ((5, 3, 1), (5, 6, 1), (255, 255, 255)):
+            entry = CalendarEntry(weeknday=WeekNDay(bytes(raw)))
+            as_json = bc._calendar_entry_to_json(entry)
+            assert set(as_json) == {"week_n_day"}
+            back = bc._calendar_entry_from_json(as_json)
+            assert tuple(bytes(back.weeknday)) == raw
 
     def test_values_are_written_in_the_schedules_datatype(self):
         assert isinstance(bc._atomic_from_json(21, Real), Real)
@@ -386,3 +403,27 @@ def test_schedule_is_a_supported_sensor_object():
     assert BACnetClient._object_type_str_to_int("schedule") == 17
     assert BACnetClient._int_to_object_type_str(17) == "schedule"
     assert default_domain_for({"object_type": 17, "instance": 1}) == "sensor"
+
+
+def test_a_week_n_day_exception_does_not_break_the_read():
+    """A schedule holding an inline recurring exception could not be read at
+    all: the AttributeError escaped read_schedule, which only catches a
+    timeout, so the action failed with a raw traceback."""
+    client, app = _client()
+    app.props["exceptionSchedule"] = [
+        SpecialEvent(
+            period=SpecialEventPeriod(
+                calendarEntry=CalendarEntry(weeknday=WeekNDay(bytes((5, 3, 1))))
+            ),
+            listOfTimeValues=[
+                TimeValue(time=Time((8, 0, 0, 0)), value=AnyAtomic(Real(18.0)))
+            ],
+            eventPriority=1,
+        )
+    ]
+
+    data = asyncio.run(client.read_schedule(ADDR, 1))
+
+    assert data["exception_schedule"][0]["period"] == {
+        "week_n_day": {"month": 5, "week_of_month": 3, "weekday": 1}
+    }
