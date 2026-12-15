@@ -12,3 +12,4 @@
 - [ ] `pytest tests/` passes locally
 - [ ] `custom_components/bacnet/manifest.json` version bumped, if this should ship as a release
 - [ ] Added/updated tests for any behavior change
+- [ ] I have read and understand every change, including anything an AI tool wrote, and no commit names an AI as author or co-author ([why](../blob/master/CONTRIBUTING.md#using-ai-tools))

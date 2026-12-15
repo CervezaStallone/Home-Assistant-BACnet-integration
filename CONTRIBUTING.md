@@ -12,6 +12,7 @@ Thank you for your interest in contributing! This project is a custom Home Assis
 - [Project Structure](#project-structure)
 - [Making Changes](#making-changes)
 - [Coding Standards](#coding-standards)
+- [Using AI Tools](#using-ai-tools)
 - [Submitting a Pull Request](#submitting-a-pull-request)
 - [Reporting Bugs](#reporting-bugs)
 - [Requesting Features](#requesting-features)
@@ -193,6 +194,19 @@ This project follows the [Home Assistant developer guidelines](https://developer
 - Use `BACpypes3` async APIs only — no blocking calls inside coroutines.
 - Respect the BACnet Priority Array for all writes (default priority 16).
 - Log unexpected BACnet errors at `WARNING` level; log expected conditions (e.g. device offline) at `DEBUG`.
+
+---
+
+## Using AI Tools
+
+Using AI tools to write code, tests or text is fine. The contributor is the human who opens the pull request, and that person is responsible for everything in it:
+
+- Read and understand every change before you submit it, and be able to explain it in review.
+- Test it yourself, and say honestly what you did and did not test.
+- Make sure you have the right to contribute it under the project licence.
+- Do not list an AI tool as author or co-author: no `Co-authored-by` or `Signed-off-by` trailers, commit author or credits naming an AI. Remove any that your tool adds before you push.
+
+A pull request with AI attribution in its commits will be asked to remove it before it is merged.
 
 ---
 
