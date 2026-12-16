@@ -72,6 +72,7 @@ Search and filter this list on [brdc.nl](https://www.brdc.nl/en/home-assistant-b
 | LOYTEC electronics GmbH | LINX-202 | 7.6 |
 | LOYTEC electronics GmbH | LINX-210 | 6.0 |
 | LOYTEC electronics GmbH | LIOB-588 | 7.6 |
+| LOYTEC electronics GmbH | LIOB-594 | 7.6 |
 | Lutron Electronics Co., Inc. | Premium Vive Hub | 1.07 |
 | Maico Elektroapparate-Fabrik GmbH | MaicoKWL BACnet | 0.5.9 |
 | MBS GmbH, Krefeld | UGW | 1.22.1.1 |
