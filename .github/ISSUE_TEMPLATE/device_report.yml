@@ -38,7 +38,7 @@ body:
     id: integration-version
     attributes:
       label: BACnet integration version
-      placeholder: "1.0.50-beta.6"
+      placeholder: "1.0.58"
     validations:
       required: true
 
