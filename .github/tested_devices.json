@@ -1932,6 +1932,19 @@
     "source": "telemetry"
   },
   {
+    "vendor": "Trane",
+    "model": "Tracer Summit Enhanced BCU (BMTX), M2",
+    "firmware": "17.084",
+    "version": "1.0.58",
+    "connection": "Same subnet",
+    "works": [
+      "Reading values"
+    ],
+    "notes": "",
+    "issue": null,
+    "source": "telemetry"
+  },
+  {
     "vendor": "Trend Control Systems Ltd",
     "model": "IQ3xcite",
     "firmware": "IQ3xcite96 Iss3.07 Apr 25 2014",
