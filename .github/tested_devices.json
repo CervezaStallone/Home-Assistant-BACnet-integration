@@ -612,6 +612,20 @@
     "source": "telemetry"
   },
   {
+    "vendor": "GFR mbH, Verl Germany",
+    "model": "ems2.R4D1B",
+    "firmware": "ems2-BACnet 2.02",
+    "version": "1.0.58",
+    "connection": "Same subnet",
+    "works": [
+      "Reading values",
+      "COV (live updates)"
+    ],
+    "notes": "",
+    "issue": null,
+    "source": "telemetry"
+  },
+  {
     "vendor": "Global Control 5",
     "model": "iSMA-B-MIX18-IP",
     "firmware": "6.5.3",
