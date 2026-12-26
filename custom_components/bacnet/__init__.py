@@ -56,6 +56,7 @@ from .const import (
 )
 from .helpers import (
     async_local_interface,
+    bbmd_key,
     default_domain_for,
     extra_property_platform,
     object_key,
@@ -372,6 +373,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 local_port,
                 port_clients[local_port]["ref_count"],
             )
+            if use_bbmd and bbmd_key(bbmd_address) != port_clients[local_port]["bbmd"]:
+                _LOGGER.warning(
+                    "The connection on port %d does not use the BBMD of this "
+                    "entry: restart Home Assistant, or give it another port",
+                    local_port,
+                )
         else:
             # One client per port, so one device instance per port: what the
             # entries on it agree on, not what this entry happens to store,
@@ -405,7 +412,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 raise ConfigEntryNotReady(
                     f"Cannot connect to BACnet network: {exc}"
                 ) from exc
-            port_clients[local_port] = {"client": client, "ref_count": 1}
+            port_clients[local_port] = {
+                "client": client,
+                "ref_count": 1,
+                "bbmd": bbmd_key(bbmd_address) if use_bbmd else None,
+            }
             _LOGGER.info("Created shared BACnet client on port %d", local_port)
 
     # ---- 4. Build coordinator ----

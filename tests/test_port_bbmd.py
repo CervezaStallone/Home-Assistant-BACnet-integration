@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from unittest.mock import MagicMock
+import contextlib
+from unittest.mock import AsyncMock, MagicMock
 
 from custom_components.bacnet.config_flow import BACnetConfigFlow
 from custom_components.bacnet.helpers import port_bbmds
@@ -86,3 +87,51 @@ def test_reconfigure_can_move_a_shared_bbmd():
         _entry("b", "10.0.0.1"), _entry("a", "10.0.0.1"), bbmd_address="10.0.0.2"
     )
     assert result["type"] == "abort"
+
+
+def _set_up(monkeypatch, entries, *order):
+    """Run setup for *order* up to the point where the client is acquired."""
+    import custom_components.bacnet as integration
+    import custom_components.bacnet.bacnet_client as client_mod
+    import custom_components.bacnet.coordinator as coord_mod
+
+    client = MagicMock()
+    client.connect = AsyncMock()
+    client.disconnect = AsyncMock()
+    monkeypatch.setattr(client_mod, "BACnetClient", MagicMock(return_value=client))
+    monkeypatch.setattr(
+        coord_mod, "BACnetCoordinator", MagicMock(side_effect=RuntimeError)
+    )
+    monkeypatch.setattr(
+        integration, "async_local_interface", AsyncMock(return_value=None)
+    )
+    # Keep the client in the pool although the coordinator stub fails.
+    monkeypatch.setattr(integration, "_async_release_client", AsyncMock())
+    hass = _hass(*entries)
+    hass.data = {}
+
+    async def run():
+        for entry in order:
+            entry.options = {}
+            with contextlib.suppress(RuntimeError):
+                await integration.async_setup_entry(hass, entry)
+
+    asyncio.run(run())
+    return client
+
+
+def test_an_entry_without_bbmd_registers_the_one_of_its_port(monkeypatch):
+    plain, behind = _entry("a"), _entry("b", "10.0.0.1")
+    client = _set_up(monkeypatch, [plain, behind], plain)
+    client.connect.assert_awaited_once_with(bbmd_address="10.0.0.1:47808", bbmd_ttl=900)
+
+
+def test_a_bbmd_the_running_client_does_not_use_is_logged(monkeypatch, caplog):
+    """A running client keeps its BBMD until Home Assistant restarts."""
+    first, second = _entry("a", "10.0.0.1"), _entry("b", "10.0.0.2")
+    client = _set_up(monkeypatch, [first, second], first)
+    assert "restart Home Assistant" not in caplog.text
+
+    client = _set_up(monkeypatch, [first, second], first, second)
+    assert client.connect.await_count == 1
+    assert "restart Home Assistant" in caplog.text
