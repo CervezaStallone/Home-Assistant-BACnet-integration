@@ -149,6 +149,7 @@ class TestClimateTemperatureSourceEntity:
         data = {"2:4": {"presentValue": 21.0}, "0:3": {"presentValue": 19.26}}
         entity = _make("climate", "BACnetClimate", self._SP, data)
         entity.coordinator.climate_temperature_sources = sources
+        entity.coordinator.objects = [self._SP, {"object_type": 0, "instance": 3}]
         return entity
 
     def test_current_temperature_from_source_object(self):
@@ -158,6 +159,12 @@ class TestClimateTemperatureSourceEntity:
 
     def test_without_source_setpoint_is_shown(self):
         entity = self._climate({})
+        assert entity.current_temperature == 21.0
+
+    def test_source_that_is_no_longer_imported_counts_as_none(self):
+        """Removed from the import, the object never gets a value again: the
+        room temperature stayed unknown instead of showing the setpoint."""
+        entity = self._climate({"2:4": "0:9"})
         assert entity.current_temperature == 21.0
 
     def test_listens_to_source_object_updates(self):
