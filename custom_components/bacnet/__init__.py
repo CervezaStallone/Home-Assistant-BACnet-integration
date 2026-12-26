@@ -56,10 +56,12 @@ from .const import (
 )
 from .helpers import (
     async_local_interface,
+    bbmd_key,
     default_domain_for,
     extra_property_platform,
     object_key,
     object_label,
+    port_bbmds,
     port_device_instance,
     stale_domain_overrides,
 )
@@ -371,11 +373,29 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 local_port,
                 port_clients[local_port]["ref_count"],
             )
+            if use_bbmd and bbmd_key(bbmd_address) != port_clients[local_port]["bbmd"]:
+                _LOGGER.warning(
+                    "The connection on port %d does not use the BBMD of this "
+                    "entry: restart Home Assistant, or give it another port",
+                    local_port,
+                )
         else:
             # One client per port, so one device instance per port: what the
             # entries on it agree on, not what this entry happens to store,
             # or the instance would depend on which entry is set up first.
             _, device_instance = port_device_instance(hass, local_port)
+            # Likewise one BBMD per port: that of any entry on it, not only
+            # of the one that happens to be set up first (#286).
+            _, bbmds = port_bbmds(hass, local_port)
+            if len(bbmds) > 1:
+                _LOGGER.warning(
+                    "Entries on port %d use different BBMDs; only one can be "
+                    "used. Give them different local ports",
+                    local_port,
+                )
+            if bbmds:
+                bbmd_address = min(bbmds)
+                use_bbmd, bbmd_ttl = True, bbmds[bbmd_address]
             client = BACnetClient(
                 local_ip=local_ip,
                 local_port=local_port,
@@ -392,7 +412,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 raise ConfigEntryNotReady(
                     f"Cannot connect to BACnet network: {exc}"
                 ) from exc
-            port_clients[local_port] = {"client": client, "ref_count": 1}
+            port_clients[local_port] = {
+                "client": client,
+                "ref_count": 1,
+                "bbmd": bbmd_key(bbmd_address) if use_bbmd else None,
+            }
             _LOGGER.info("Created shared BACnet client on port %d", local_port)
 
     # ---- 4. Build coordinator ----

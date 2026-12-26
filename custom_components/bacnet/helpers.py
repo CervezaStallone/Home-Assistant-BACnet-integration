@@ -105,6 +105,45 @@ async def async_local_interface(hass: Any, local_ip: str) -> str | None:
     return None
 
 
+def bbmd_key(address: str) -> str:
+    """A BBMD address with its port, so that both spellings compare equal."""
+    address = address.strip()
+    return address if ":" in address else f"{address}:47808"
+
+
+def port_bbmds(
+    hass: Any, local_port: int, *, exclude_entry_id: str | None = None
+) -> tuple[bool, dict[str, int]]:
+    """The BBMDs the enabled entries on *local_port* ask for (#286).
+
+    Entries on one port share a single client, which can register with one
+    BBMD. Returns ``(found, {address: ttl})``; *found* is False when no other
+    entry uses the port.
+    """
+    from .const import (  # local import avoids a cycle at module load
+        CONF_BBMD_ADDRESS,
+        CONF_BBMD_TTL,
+        CONF_LOCAL_PORT,
+        CONF_USE_BBMD,
+        DEFAULT_BBMD_TTL,
+        DEFAULT_PORT,
+        DOMAIN,
+    )
+
+    on_port = [
+        entry.data
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        if entry.entry_id != exclude_entry_id
+        and entry.disabled_by is None
+        and entry.data.get(CONF_LOCAL_PORT, DEFAULT_PORT) == local_port
+    ]
+    return bool(on_port), {
+        bbmd_key(data[CONF_BBMD_ADDRESS]): data.get(CONF_BBMD_TTL, DEFAULT_BBMD_TTL)
+        for data in on_port
+        if data.get(CONF_USE_BBMD)
+    }
+
+
 def port_device_instance(
     hass: Any, local_port: int, *, exclude_entry_id: str | None = None
 ) -> tuple[bool, int | None]:

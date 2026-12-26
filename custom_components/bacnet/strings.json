@@ -78,6 +78,7 @@
       "no_objects_found": "No readable BACnet objects were found on this device.",
       "bbmd_registration_failed": "Foreign Device Registration with the BBMD failed. Verify the BBMD address.",
       "invalid_ip": "The provided IP address is not valid.",
+      "port_bbmd_conflict": "Another BACnet device uses this local port without this BBMD. Devices on one port share one connection: choose another BACnet/IP port.",
       "timeout": "The operation timed out. The device may be unreachable.",
       "unknown": "An unexpected error occurred.",
       "no_objects_selected": "Select at least one object, or tick Select all objects."

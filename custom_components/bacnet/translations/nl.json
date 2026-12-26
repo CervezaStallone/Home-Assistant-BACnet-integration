@@ -78,6 +78,7 @@
       "no_objects_found": "Er zijn op dit apparaat geen leesbare BACnet-objecten gevonden.",
       "bbmd_registration_failed": "De Foreign Device Registration bij de BBMD is mislukt. Controleer het BBMD-adres.",
       "invalid_ip": "Het opgegeven IP-adres is ongeldig.",
+      "port_bbmd_conflict": "Een ander BACnet-apparaat gebruikt deze lokale poort zonder deze BBMD. Apparaten op dezelfde poort delen één verbinding: kies een andere BACnet/IP-poort.",
       "timeout": "De bewerking duurde te lang. Het apparaat is mogelijk niet bereikbaar.",
       "unknown": "Er is een onverwachte fout opgetreden.",
       "no_objects_selected": "Kies minstens één object, of vink Alle objecten selecteren aan."
