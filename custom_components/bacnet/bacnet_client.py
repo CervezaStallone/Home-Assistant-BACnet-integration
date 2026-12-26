@@ -598,8 +598,9 @@ def _atomic_to_json(value: Any) -> Any:
         return None
     if isinstance(value, Boolean):
         return bool(value)
-    if isinstance(value, Real):
-        # float32: drop the float64 conversion noise (21.100000381…)
+    if isinstance(value, Real) and not isinstance(value, Double):
+        # float32: drop the float64 conversion noise (21.100000381…). Double is
+        # a Real subclass in BACpypes3, but holds all the digits it shows.
         return float(f"{float(value):.7g}")
     if isinstance(value, float):
         return float(value)
@@ -2649,14 +2650,7 @@ class BACnetClient:
 
         weekly = raw["weeklySchedule"]
         if weekly is None:
-            # A device without segmentation cannot return the whole array;
-            # read the 7 days one by one (Clause 12.19 array indexing).
-            days = [
-                await self._safe_read(addr, oid, "weeklySchedule", index)
-                for index in range(1, 8)
-            ]
-            if all(day is not None for day in days):
-                weekly = days
+            weekly = await self._read_days(addr, oid)
 
         exceptions = raw["exceptionSchedule"]
         calendars = []
@@ -2723,6 +2717,50 @@ class BACnetClient:
             else bool(raw["outOfService"]),
         }
 
+    async def _read_days(self, addr: Address, oid: ObjectIdentifier) -> list | None:
+        """Weekly schedule read day by day; None unless all 7 days answered.
+
+        A device without segmentation cannot return the whole array
+        (Clause 12.19 array indexing).
+        """
+        days = []
+        for index in range(1, 8):
+            day = await self._safe_read(addr, oid, "weeklySchedule", index)
+            if day is None:
+                return None
+            days.append(day)
+        return days
+
+    async def _schedule_datatype(
+        self, addr: Address, oid: ObjectIdentifier
+    ) -> type | None:
+        """BACnet type of a schedule's values; None if it only holds Nulls.
+
+        Raises ScheduleError when nothing could be read. The type would then
+        be guessed from the Python value, and 21 written as an Unsigned into
+        a schedule of Reals.
+        """
+        default = await self._safe_read(addr, oid, "scheduleDefault")
+        if value_class := _schedule_value_class(default):
+            return value_class
+        weekly = await self._safe_read(addr, oid, "weeklySchedule")
+        if weekly is None:
+            weekly = await self._read_days(addr, oid)
+        if value_class := _schedule_value_class(
+            *(tv.value for day in weekly or [] for tv in day.daySchedule or [])
+        ):
+            return value_class
+        exceptions = await self._safe_read(addr, oid, "exceptionSchedule")
+        if value_class := _schedule_value_class(
+            *(tv.value for ev in exceptions or [] for tv in ev.listOfTimeValues or [])
+        ):
+            return value_class
+        if default is None and weekly is None and exceptions is None:
+            raise ScheduleError(
+                f"could not read the datatype of schedule {oid[1]}; nothing written"
+            )
+        return None
+
     async def write_schedule(
         self,
         device_address: str,
@@ -2752,14 +2790,10 @@ class BACnetClient:
         addr = Address(device_address)
         oid = ObjectIdentifier(("schedule", instance))
 
-        # The schedule's datatype: from its default, else its current values.
-        raw_default = await self._safe_read(addr, oid, "scheduleDefault")
-        value_class = _schedule_value_class(raw_default)
-        if value_class is None:
-            raw_weekly = await self._safe_read(addr, oid, "weeklySchedule")
-            value_class = _schedule_value_class(
-                *(tv.value for day in raw_weekly or [] for tv in day.daySchedule or [])
-            )
+        # An effective period holds no values, so it needs no datatype.
+        value_class = None
+        if set(changes) - {"effective_period"}:
+            value_class = await self._schedule_datatype(addr, oid)
 
         writes: list[tuple[str, Any, int | None]] = []
         expected: dict[str, Any] = {}
@@ -2838,8 +2872,13 @@ class BACnetClient:
         readback = await self.read_schedule(device_address, instance)
         for key, want in expected.items():
             got = readback[key]
+            # Not for the default: None is also how a Null default reads.
+            if got is None and key != "schedule_default":
+                raise ScheduleError(
+                    f"device accepted the write but {key} could not be read back"
+                )
             if key == "weekly_schedule":
-                got = {day: (got or {}).get(day) for day in want}
+                got = {day: got.get(day) for day in want}
             if got != want:
                 raise ScheduleError(
                     f"device accepted the write but {key} reads back differently"

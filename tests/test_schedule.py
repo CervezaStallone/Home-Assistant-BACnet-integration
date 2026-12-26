@@ -23,6 +23,7 @@ from bacpypes3.basetypes import (
 from bacpypes3.constructeddata import AnyAtomic
 from bacpypes3.primitivedata import (
     Date,
+    Double,
     Enumerated,
     Null,
     ObjectIdentifier,
@@ -154,6 +155,11 @@ class TestCodec:
             back = bc._calendar_entry_from_json(as_json)
             assert tuple(bytes(back.weeknday)) == raw
 
+    def test_a_double_keeps_its_digits(self):
+        """Double is a Real subclass, so it was cut to float32 precision."""
+        assert bc._atomic_to_json(Double(123456.789012)) == 123456.789012
+        assert bc._atomic_to_json(Real(21.1)) == 21.1
+
     def test_values_are_written_in_the_schedules_datatype(self):
         assert isinstance(bc._atomic_from_json(21, Real), Real)
         assert isinstance(bc._atomic_from_json(1.0, Enumerated), Enumerated)
@@ -277,6 +283,66 @@ class TestWriteSchedule:
         with pytest.raises(ScheduleError, match="could not read"):
             asyncio.run(client.write_schedule(ADDR, 1, {"exception_schedule": []}))
         assert app.writes == []
+
+    @staticmethod
+    def _without_segmentation(app):
+        real_read = app.read_property
+
+        async def no_bulk(addr, oid, prop, array_index=None):
+            if prop == "weeklySchedule" and array_index is None:
+                raise ErrorRejectAbortNack("segmentation-not-supported")
+            return await real_read(addr, oid, prop, array_index)
+
+        app.read_property = no_bulk
+
+    def test_datatype_comes_from_the_days_without_segmentation(self):
+        """Null default, and the week only readable day by day: the type was
+        guessed from the Python value, so 21 went out as an Unsigned."""
+        client, app = _client()
+        app.props["scheduleDefault"] = AnyAtomic(Null(()))
+        self._without_segmentation(app)
+        new = [{"time": "06:30:00", "value": 21}]
+        asyncio.run(
+            client.write_schedule(ADDR, 1, {"weekly_schedule": {"monday": new}})
+        )
+        written = app.props["weeklySchedule"][0].daySchedule[0].value.get_value()
+        assert isinstance(written, Real)
+
+    def test_datatype_comes_from_the_exceptions_if_nothing_else_has_one(self):
+        client, app = _client()
+        app.props["scheduleDefault"] = AnyAtomic(Null(()))
+        app.props["weeklySchedule"] = [_day() for _ in range(7)]
+        event = app.props["exceptionSchedule"][0]
+        event.listOfTimeValues = _day((8, 0, 21.0)).daySchedule
+        new = [{"time": "06:30:00", "value": 21}]
+        asyncio.run(
+            client.write_schedule(ADDR, 1, {"weekly_schedule": {"monday": new}})
+        )
+        written = app.props["weeklySchedule"][0].daySchedule[0].value.get_value()
+        assert isinstance(written, Real)
+
+    def test_unreadable_datatype_is_not_guessed(self):
+        client, app = _client()
+        for prop in ("scheduleDefault", "weeklySchedule", "exceptionSchedule"):
+            del app.props[prop]
+        with pytest.raises(ScheduleError, match="could not read the datatype"):
+            asyncio.run(client.write_schedule(ADDR, 1, {"schedule_default": 21}))
+        assert app.writes == []
+
+    def test_unanswered_readback_is_not_reported_as_a_difference(self):
+        client, app = _client()
+        real_write = app.write_property
+
+        async def then_silent(*args):
+            await real_write(*args)
+            del app.props["weeklySchedule"]
+
+        app.write_property = then_silent
+        new = [{"time": "06:30:00", "value": 21.0}]
+        with pytest.raises(ScheduleError, match="could not be read back"):
+            asyncio.run(
+                client.write_schedule(ADDR, 1, {"weekly_schedule": {"monday": new}})
+            )
 
     @pytest.mark.parametrize(
         "changes",
