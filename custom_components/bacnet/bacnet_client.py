@@ -2081,26 +2081,99 @@ class BACnetClient:
         last *count* records. Only records holding a time and a value are
         returned — log-status, time-change, failure and null records aren't
         data points. Times are the device's local time, without a time zone.
+
+        A device answers with as many records as fit in one APDU, so this asks
+        on until it has them all.
         """
         if self._app is None:
             raise RuntimeError("Client not connected")
         addr = Address(device_address)
         oid = ObjectIdentifier(("trend-log", instance))
         if start is not None:
-            range_params = (
-                "t",
-                None,
-                start.strftime("%Y-%m-%d"),
-                start.strftime("%H:%M:%S"),
-                count,
-            )
+            result = await self._read_log_from(addr, oid, start, count)
         else:
             total = await self.read_any_property(
                 device_address, 20, instance, "recordCount"
             )
-            if not total:
-                return []
-            range_params = ("p", int(total), None, None, -count)
+            result = await self._read_last_log_records(
+                addr, oid, int(total or 0), count
+            )
+        records = [r for r in map(_trend_record, result) if r is not None]
+        return sorted(records, key=lambda r: r["time"])
+
+    async def _read_last_log_records(
+        self, addr: Address, oid: ObjectIdentifier, total: int, count: int
+    ) -> list[Any]:
+        """The last *count* of the *total* records in a log buffer.
+
+        Counts up from the first one wanted: with a negative count it is not
+        clear which end of the range a device leaves out when it doesn't fit.
+        """
+        count = min(count, total)
+        first = total - count + 1
+        records: list[Any] = []
+        while len(records) < count:
+            batch = await self._read_log_range(
+                addr,
+                oid,
+                ("p", first + len(records), None, None, count - len(records)),
+            )
+            if not batch:
+                break
+            records.extend(batch)
+        return records
+
+    async def _read_log_from(
+        self,
+        addr: Address,
+        oid: ObjectIdentifier,
+        start: datetime.datetime,
+        count: int,
+    ) -> list[Any]:
+        """Up to *count* records of a log buffer, from *start* on."""
+        # The device answers with records newer than the reference time
+        # (Clause 15.8), so a record logged at exactly *start* needs a
+        # reference just before it.
+        before = start - datetime.timedelta(milliseconds=10)
+        reference = (
+            before.strftime("%Y-%m-%d"),
+            f"{before:%H:%M:%S}.{before.microsecond // 10000:02d}",
+        )
+        records: list[Any] = []
+        while len(records) < count:
+            try:
+                batch = await self._read_log_range(
+                    addr, oid, ("t", None, *reference, count - len(records))
+                )
+            except BACnetPropertyError as err:
+                # Some devices answer "nothing newer" with an error. No answer
+                # at all is different: records may be missing then.
+                if not records or isinstance(err.__cause__, TimeoutError):
+                    raise
+                _LOGGER.debug("No more records in %s: %s", oid, err)
+                break
+            if not batch:
+                break
+            last = batch[-1].timestamp
+            hour, minute, second, hundredth = last.time
+            if 255 in (*tuple(last.date)[:3], hour, minute, second):
+                records.extend(batch)
+                break  # wildcard timestamp: nothing to continue from
+            following = (
+                _format_date(last.date),
+                # Without hundredths: on from the next second.
+                f"{hour:02d}:{minute:02d}:{second:02d}.{min(hundredth, 99):02d}",
+            )
+            if records and following <= reference:
+                break  # a device repeating its answer
+            records.extend(batch)
+            reference = following
+        return records
+
+    async def _read_log_range(
+        self, addr: Address, oid: ObjectIdentifier, range_params: tuple
+    ) -> list[Any]:
+        """One ReadRange of a log buffer; BACnetPropertyError if it fails."""
         try:
             result = await asyncio.wait_for(
                 self._app.read_range(addr, oid, "logBuffer", range_params=range_params),
@@ -2118,8 +2191,7 @@ class BACnetClient:
             )
         if not isinstance(result, list):
             raise BACnetPropertyError(f"unexpected answer: {result!r}")
-        records = [r for r in map(_trend_record, result) if r is not None]
-        return sorted(records, key=lambda r: r["time"])
+        return result
 
     async def get_event_information(
         self, device_address: str
