@@ -30,18 +30,32 @@ def _record(when, **datum):
 
 
 class _App:
-    def __init__(self, records, record_count=None):
+    """A device's log buffer: answers ReadRange like Clause 15.8 describes,
+    with at most *per_answer* records at a time."""
+
+    def __init__(self, records, per_answer=1000):
         self.records = records
-        self.record_count = record_count
+        self.per_answer = per_answer
         self.ranges = []
 
     async def read_property(self, addr, oid, prop, array_index=None):
         assert prop == "recordCount"
-        return self.record_count
+        return len(self.records)
 
     async def read_range(self, addr, oid, prop, arr_index=None, range_params=None):
         self.ranges.append(range_params)
-        return self.records
+        kind, first, day, clock, count = range_params
+        assert count > 0
+        if kind == "p":
+            found = self.records[first - 1 :]
+        else:
+            after = (*Date(day)[:3], *Time(clock))
+            found = [
+                r
+                for r in self.records
+                if (*r.timestamp.date[:3], *r.timestamp.time) > after
+            ]
+        return found[: min(count, self.per_answer)]
 
 
 def _client(app):
@@ -59,7 +73,6 @@ def test_last_records_by_position_keep_only_values():
             _record("2026-10-19 10:15:00", timeChange=3.0),
             _record("2026-10-19 10:20:00", unsignedValue=3),
         ],
-        record_count=500,
     )
     records = asyncio.run(_client(app).read_trend_log(_ADDR, 4, start=None, count=100))
     assert records == [
@@ -67,8 +80,99 @@ def test_last_records_by_position_keep_only_values():
         {"time": "2026-10-19T10:10:00", "value": True},
         {"time": "2026-10-19T10:20:00", "value": 3},
     ]
-    # the last 100 records: position 500 backwards
-    assert app.ranges == [("p", 500, None, None, -100)]
+    assert app.ranges == [("p", 1, None, None, 5)]
+
+
+def _five_minute_log(count):
+    return [
+        _record(f"2026-10-19 {m // 60:02d}:{m % 60:02d}:00", realValue=float(m))
+        for m in range(0, count * 5, 5)
+    ]
+
+
+def test_last_records_that_do_not_fit_in_one_answer():
+    """Only the first answer was returned: the others went missing unnoticed."""
+    app = _App(_five_minute_log(50), per_answer=8)
+    records = asyncio.run(_client(app).read_trend_log(_ADDR, 4, start=None, count=20))
+    assert [r["value"] for r in records] == [float(m) for m in range(150, 250, 5)]
+    assert [r[1] for r in app.ranges] == [31, 39, 47]
+
+
+def test_records_from_a_start_time_that_do_not_fit_in_one_answer():
+    import datetime
+
+    app = _App(_five_minute_log(50), per_answer=8)
+    start = datetime.datetime(2026, 10, 19, 1, 0)
+    records = asyncio.run(_client(app).read_trend_log(_ADDR, 4, start=start, count=20))
+    # 01:00 itself included: devices answer with records *newer* than asked
+    assert [r["value"] for r in records] == [float(m) for m in range(60, 160, 5)]
+
+
+def test_no_answer_halfway_is_an_error_not_a_shorter_log():
+    import datetime
+
+    import pytest
+
+    from custom_components.bacnet.bacnet_client import BACnetPropertyError
+
+    app = _App(_five_minute_log(50), per_answer=8)
+    answer = app.read_range
+
+    async def silent_after_one(*args, **kwargs):
+        if app.ranges:
+            raise TimeoutError
+        return await answer(*args, **kwargs)
+
+    app.read_range = silent_after_one
+    for start in (None, datetime.datetime(2026, 10, 19)):
+        app.ranges.clear()
+        with pytest.raises(BACnetPropertyError, match="no answer"):
+            asyncio.run(_client(app).read_trend_log(_ADDR, 4, start=start, count=20))
+
+
+def test_an_error_for_nothing_newer_ends_the_log():
+    import datetime
+
+    app = _App(_five_minute_log(3))
+    answer = app.read_range
+
+    async def refuses_empty(*args, **kwargs):
+        if not (found := await answer(*args, **kwargs)):
+            raise ValueError("no such records")
+        return found
+
+    app.read_range = refuses_empty
+    start = datetime.datetime(2026, 10, 19)
+    records = asyncio.run(_client(app).read_trend_log(_ADDR, 4, start=start, count=20))
+    assert len(records) == 3
+
+
+def test_a_device_repeating_its_answer_does_not_loop():
+    import datetime
+
+    app = _App(_five_minute_log(3))
+
+    async def always_the_same(*args, range_params=None, **kwargs):
+        app.ranges.append(range_params)
+        return app.records
+
+    app.read_range = always_the_same
+    start = datetime.datetime(2026, 10, 19)
+    records = asyncio.run(_client(app).read_trend_log(_ADDR, 4, start=start, count=100))
+    assert len(app.ranges) == 2
+    assert len(records) == 3
+
+
+def test_a_device_without_hundredths_is_read_on_from_the_next_second():
+    import datetime
+
+    log = _five_minute_log(20)
+    for record in log:
+        record.timestamp.time = Time((*record.timestamp.time[:3], 255))
+    app = _App(log, per_answer=8)
+    start = datetime.datetime(2026, 10, 19)
+    records = asyncio.run(_client(app).read_trend_log(_ADDR, 4, start=start, count=20))
+    assert len(records) == 20
 
 
 def test_from_start_time_reads_by_time():
@@ -81,7 +185,7 @@ def test_from_start_time_reads_by_time():
         )
     )
     assert records == [{"time": "2026-10-19T08:00:00", "value": 19.0}]
-    assert app.ranges == [("t", None, "2026-10-19", "07:30:00", 50)]
+    assert app.ranges[0] == ("t", None, "2026-10-19", "07:29:59.99", 50)
 
 
 def test_every_value_choice_bacpypes3_can_log_is_returned():
@@ -96,7 +200,6 @@ def test_every_value_choice_bacpypes3_can_log_is_returned():
             _record("2026-10-19 10:05:00", integerValue=-3),
             _record("2026-10-19 10:10:00", bitstringValue=BitString([True, False])),
         ],
-        record_count=500,
     )
     records = asyncio.run(_client(app).read_trend_log(_ADDR, 4, start=None, count=100))
     assert records == [
@@ -109,7 +212,7 @@ def test_every_value_choice_bacpypes3_can_log_is_returned():
 def test_an_unreliable_real_is_no_number():
     """NaN is how a device logs an unconnected input; it is not valid JSON and
     Home Assistant rejects it, exactly as for a present value."""
-    app = _App([_record("2026-10-19 10:00:00", realValue=float("nan"))], record_count=1)
+    app = _App([_record("2026-10-19 10:00:00", realValue=float("nan"))])
     records = asyncio.run(_client(app).read_trend_log(_ADDR, 4, start=None, count=10))
     assert records == [{"time": "2026-10-19T10:00:00", "value": None}]
 
@@ -125,7 +228,6 @@ def test_an_any_value_record_is_skipped_not_returned_as_a_repr():
             _record("2026-10-19 10:00:00", anyValue=Any(Real(21.5))),
             _record("2026-10-19 10:05:00", realValue=22.0),
         ],
-        record_count=2,
     )
     records = asyncio.run(_client(app).read_trend_log(_ADDR, 4, start=None, count=10))
     assert records == [{"time": "2026-10-19T10:05:00", "value": 22.0}]
