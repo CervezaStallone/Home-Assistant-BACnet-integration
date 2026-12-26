@@ -134,7 +134,9 @@ jobs:
         if: steps.scope.outputs.only != 'true' && (matrix.ha == 'latest')
         run: |
           python -m pip install --upgrade pip
-          pip install pytest-homeassistant-custom-component "${{ steps.manifest.outputs.requirement }}"
+          # habluetooth 10 dropped recover_adapter, which the harness (0.13.375)
+          # still patches. Remove the pin once a newer harness is released.
+          pip install pytest-homeassistant-custom-component "habluetooth<10" "${{ steps.manifest.outputs.requirement }}"
 
       - name: Run smoke tests
         if: steps.scope.outputs.only != 'true'
