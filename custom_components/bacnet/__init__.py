@@ -60,6 +60,7 @@ from .helpers import (
     extra_property_platform,
     object_key,
     object_label,
+    port_bbmds,
     port_device_instance,
     stale_domain_overrides,
 )
@@ -376,6 +377,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             # entries on it agree on, not what this entry happens to store,
             # or the instance would depend on which entry is set up first.
             _, device_instance = port_device_instance(hass, local_port)
+            # Likewise one BBMD per port: that of any entry on it, not only
+            # of the one that happens to be set up first (#286).
+            _, bbmds = port_bbmds(hass, local_port)
+            if len(bbmds) > 1:
+                _LOGGER.warning(
+                    "Entries on port %d use different BBMDs; only one can be "
+                    "used. Give them different local ports",
+                    local_port,
+                )
+            if bbmds:
+                bbmd_address = min(bbmds)
+                use_bbmd, bbmd_ttl = True, bbmds[bbmd_address]
             client = BACnetClient(
                 local_ip=local_ip,
                 local_port=local_port,

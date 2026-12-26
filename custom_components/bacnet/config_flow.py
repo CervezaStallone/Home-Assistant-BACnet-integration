@@ -54,7 +54,7 @@ from .const import (
     MIN_LOCAL_PORT,
     SITE_URL,
 )
-from .helpers import async_local_interface, port_device_instance
+from .helpers import async_local_interface, bbmd_key, port_bbmds, port_device_instance
 from .helpers import mask_address as _mask_address
 from .helpers import object_key as _object_key
 from .helpers import object_label as _object_label
@@ -159,6 +159,20 @@ def _network_errors(user_input: dict[str, Any]) -> dict[str, str]:
     ):
         errors[CONF_BBMD_ADDRESS] = "invalid_ip"
     return errors
+
+
+def _bbmd_conflict(
+    hass: Any, user_input: dict[str, Any], exclude_entry_id: str | None = None
+) -> bool:
+    """True if the port's shared client would not use this BBMD (#286)."""
+    if not user_input.get(CONF_USE_BBMD, False):
+        return False
+    found, bbmds = port_bbmds(
+        hass,
+        user_input.get(CONF_LOCAL_PORT, DEFAULT_PORT),
+        exclude_entry_id=exclude_entry_id,
+    )
+    return found and bbmd_key(user_input.get(CONF_BBMD_ADDRESS, "")) not in bbmds
 
 
 # ---------------------------------------------------------------------------
@@ -279,6 +293,9 @@ class BACnetConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             target_address = user_input.get(CONF_TARGET_ADDRESS, "").strip()
             use_bbmd = user_input.get(CONF_USE_BBMD, False)
             bbmd_address = user_input.get(CONF_BBMD_ADDRESS, "").strip()
+
+            if not errors and _bbmd_conflict(self.hass, user_input):
+                errors["base"] = "port_bbmd_conflict"
 
             if not errors:
                 # Store network config and move to discovery
@@ -718,6 +735,17 @@ class BACnetConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             device_address = user_input.get(CONF_DEVICE_ADDRESS, "").strip()
             if not device_address or not _validate_target_address(device_address):
                 errors[CONF_DEVICE_ADDRESS] = "invalid_ip"
+            # An entry that already uses a BBMD on this port may change it:
+            # entries sharing one can only be moved one at a time.
+            own_bbmd = entry.data.get(CONF_USE_BBMD) and entry.data.get(
+                CONF_LOCAL_PORT, DEFAULT_PORT
+            ) == user_input.get(CONF_LOCAL_PORT, DEFAULT_PORT)
+            if (
+                not errors
+                and not own_bbmd
+                and _bbmd_conflict(self.hass, user_input, entry.entry_id)
+            ):
+                errors["base"] = "port_bbmd_conflict"
             if not errors:
                 use_bbmd = user_input.get(CONF_USE_BBMD, False)
                 local_port = user_input.get(CONF_LOCAL_PORT, DEFAULT_PORT)
