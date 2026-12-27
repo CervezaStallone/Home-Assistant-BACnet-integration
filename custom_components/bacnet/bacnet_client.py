@@ -28,8 +28,10 @@ from typing import Any, ClassVar
 
 from bacpypes3.apdu import (
     ConfirmedRequestPDU,
+    ErrorPDU,
     ErrorRejectAbortNack,
     GetEventInformationRequest,
+    RejectPDU,
     SubscribeCOVPropertyRequest,
     SubscribeCOVRequest,
 )
@@ -575,6 +577,16 @@ def _format_time(time: Time | TimePattern) -> str:
         return "*" if number == 255 else f"{int(number):02d}"
 
     return f"{part(hour)}:{part(minute)}:{part(second)}.{part(hundredth)}"
+
+
+def _log_reference(value: DateTime) -> tuple[str, str] | None:
+    """A log timestamp as ReadRange reference time; None with wildcards."""
+    hour, minute, second, hundredth = value.time
+    if 255 in (*tuple(value.date)[:3], hour, minute, second):
+        return None
+    # Without hundredths: on from the next second.
+    clock = f"{hour:02d}:{minute:02d}:{second:02d}.{min(hundredth, 99):02d}"
+    return _format_date(value.date), clock
 
 
 def _format_datetime(value: DateTime | DateTimePattern) -> str:
@@ -2146,24 +2158,23 @@ class BACnetClient:
                     addr, oid, ("t", None, *reference, count - len(records))
                 )
             except BACnetPropertyError as err:
-                # Some devices answer "nothing newer" with an error. No answer
-                # at all is different: records may be missing then.
-                if not records or isinstance(err.__cause__, TimeoutError):
+                # Some devices answer "nothing newer" with an error. Anything
+                # else is different: records may be missing then. BACpypes3
+                # reports a silent device as an abort, not as a timeout.
+                if not records or not isinstance(err.__cause__, (ErrorPDU, RejectPDU)):
                     raise
                 _LOGGER.debug("No more records in %s: %s", oid, err)
                 break
             if not batch:
                 break
-            last = batch[-1].timestamp
-            hour, minute, second, hundredth = last.time
-            if 255 in (*tuple(last.date)[:3], hour, minute, second):
+            times = [_log_reference(record.timestamp) for record in batch]
+            if times[-1] is None:
                 records.extend(batch)
                 break  # wildcard timestamp: nothing to continue from
-            following = (
-                _format_date(last.date),
-                # Without hundredths: on from the next second.
-                f"{hour:02d}:{minute:02d}:{second:02d}.{min(hundredth, 99):02d}",
-            )
+            # The newest, not the last: they differ when the device clock went
+            # back. What it logged again before that time and did not fit in
+            # this answer cannot be asked for by time.
+            following = max(filter(None, times))
             if records and following <= reference:
                 break  # a device repeating its answer
             records.extend(batch)
@@ -2184,7 +2195,7 @@ class BACnetClient:
         except (ErrorRejectAbortNack, Exception) as exc:
             raise BACnetPropertyError(str(exc)) from exc
         if isinstance(result, ErrorRejectAbortNack):
-            raise BACnetPropertyError(str(result))
+            raise BACnetPropertyError(str(result)) from result
         if _library_has_no_type(result):
             raise BACnetPropertyError(
                 f"BACpypes3 cannot decode the log buffer of this device ({result})"

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
+from bacpypes3.apdu import AbortPDU, Error, RejectPDU
 from bacpypes3.basetypes import (
     DateTime,
     LogRecord,
@@ -50,11 +52,11 @@ class _App:
             found = self.records[first - 1 :]
         else:
             after = (*Date(day)[:3], *Time(clock))
-            found = [
-                r
-                for r in self.records
-                if (*r.timestamp.date[:3], *r.timestamp.time) > after
+            # from the first newer record on, in the order they were logged
+            newer = [
+                (*r.timestamp.date[:3], *r.timestamp.time) > after for r in self.records
             ]
+            found = self.records[newer.index(True) :] if any(newer) else []
         return found[: min(count, self.per_answer)]
 
 
@@ -108,10 +110,15 @@ def test_records_from_a_start_time_that_do_not_fit_in_one_answer():
     assert [r["value"] for r in records] == [float(m) for m in range(60, 160, 5)]
 
 
-def test_no_answer_halfway_is_an_error_not_a_shorter_log():
+@pytest.mark.parametrize("returned", [False, True])
+@pytest.mark.parametrize(
+    "failure",
+    [AbortPDU(reason="no-response"), TimeoutError()],
+    ids=["abort", "timeout"],
+)
+def test_no_answer_halfway_is_an_error_not_a_shorter_log(failure, returned):
+    """BACpypes3 gives up on a silent device itself, with an AbortPDU."""
     import datetime
-
-    import pytest
 
     from custom_components.bacnet.bacnet_client import BACnetPropertyError
 
@@ -120,17 +127,28 @@ def test_no_answer_halfway_is_an_error_not_a_shorter_log():
 
     async def silent_after_one(*args, **kwargs):
         if app.ranges:
-            raise TimeoutError
+            if returned and isinstance(failure, AbortPDU):
+                return failure
+            raise failure
         return await answer(*args, **kwargs)
 
     app.read_range = silent_after_one
     for start in (None, datetime.datetime(2026, 10, 19)):
         app.ranges.clear()
-        with pytest.raises(BACnetPropertyError, match="no answer"):
+        with pytest.raises(BACnetPropertyError, match="no answer|no-response"):
             asyncio.run(_client(app).read_trend_log(_ADDR, 4, start=start, count=20))
 
 
-def test_an_error_for_nothing_newer_ends_the_log():
+@pytest.mark.parametrize("returned", [False, True])
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        Error(service_choice=26, errorClass="property", errorCode="value-out-of-range"),
+        RejectPDU(reason="parameter-out-of-range"),
+    ],
+    ids=["error", "reject"],
+)
+def test_an_error_for_nothing_newer_ends_the_log(refusal, returned):
     import datetime
 
     app = _App(_five_minute_log(3))
@@ -138,7 +156,9 @@ def test_an_error_for_nothing_newer_ends_the_log():
 
     async def refuses_empty(*args, **kwargs):
         if not (found := await answer(*args, **kwargs)):
-            raise ValueError("no such records")
+            if returned:
+                return refusal
+            raise refusal
         return found
 
     app.read_range = refuses_empty
@@ -161,6 +181,21 @@ def test_a_device_repeating_its_answer_does_not_loop():
     records = asyncio.run(_client(app).read_trend_log(_ADDR, 4, start=start, count=100))
     assert len(app.ranges) == 2
     assert len(records) == 3
+
+
+def test_records_after_the_clock_went_back_are_kept():
+    """End of DST: the last record of an answer is older than the one before."""
+    import datetime
+
+    clocks = ["02:30", "02:45", "02:50", "02:00", "02:15", "02:55", "03:00"]
+    log = [
+        _record(f"2026-10-25 {clock}:00", realValue=float(i))
+        for i, clock in enumerate(clocks)
+    ]
+    app = _App(log, per_answer=5)
+    start = datetime.datetime(2026, 10, 25, 2, 30)
+    records = asyncio.run(_client(app).read_trend_log(_ADDR, 4, start=start, count=20))
+    assert sorted(r["value"] for r in records) == [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
 
 
 def test_a_device_without_hundredths_is_read_on_from_the_next_second():
