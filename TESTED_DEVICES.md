@@ -132,6 +132,7 @@ Search and filter this list on [brdc.nl](https://www.brdc.nl/en/home-assistant-b
 | Trend Control Systems Ltd | IQ3xcite | IQ3xcite96 Iss3.07 Apr 25 2014 |
 | Trend Control Systems Ltd | IQ422 | IQ422-0 Iss4.37 Oct 24 2025<br>IQ422-12 Iss4.38 Dec 12 2025 |
 | Trend Control Systems Ltd | IQ4E | IQ4E16 Iss4.36 Oct 18 2024<br>IQ4E96 Iss3.45 Aug 29 2017<br>IQ4E96 Iss4.34 Jul 21 2022<br>IQ4E96 Iss4.36 Oct 18 2024<br>IQ4E96 Iss4.39 Sep 1 2026 |
+| Trend Control Systems Ltd | IQ500 | IQ5 Iss2.33 Nov 18 2026 |
 | Tridium | Niagara JACE | N/A |
 | Tridium | Niagara4 Station | 4.12.0.156<br>4.15.1.16<br>4.15.3.28 |
 | WAGO | 750-831/000-002 | 01.01.0107 |
