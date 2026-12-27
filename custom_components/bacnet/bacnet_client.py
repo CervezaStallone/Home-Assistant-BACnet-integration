@@ -28,6 +28,7 @@ from typing import Any, ClassVar
 
 from bacpypes3.apdu import (
     ConfirmedRequestPDU,
+    ErrorPDU,
     ErrorRejectAbortNack,
     GetEventInformationRequest,
     SubscribeCOVPropertyRequest,
@@ -374,6 +375,11 @@ def _trend_record(record: Any) -> dict[str, Any] | None:
 # nothing reaches the device; a read returns it after the device answered, so it
 # would land in our data as if it were the value. Both are failures.
 _NO_TYPE_MARKERS = frozenset({"-no object class-", "-no property type-"})
+
+
+def _is_unknown_property(err: ErrorRejectAbortNack) -> bool:
+    """Whether the device answered that the object lacks this property."""
+    return isinstance(err, ErrorPDU) and str(err.reason) == "unknown-property"
 
 
 def _library_has_no_type(result: Any) -> bool:
@@ -1947,8 +1953,13 @@ class BACnetClient:
         oid: ObjectIdentifier,
         prop_name: str,
         array_index: int | None = None,
+        *,
+        missing: Any = None,
     ) -> Any | None:
         """Read a single property, returning None on any error or timeout.
+
+        *missing* is returned instead when the device answers that it does
+        not have the property, for callers that must tell that from silence.
 
         BACpypes3 quirk: when a device responds with a BACnet Error
         (e.g. ``unknown-property``), the library raises
@@ -1966,7 +1977,7 @@ class BACnetClient:
             )
             # read_property may also RETURN an error object instead of raising
             if isinstance(result, ErrorRejectAbortNack):
-                return None
+                return missing if _is_unknown_property(result) else None
             # ...or a marker string when it cannot decode what the device sent
             if _library_has_no_type(result):
                 _LOGGER.debug(
@@ -1981,9 +1992,9 @@ class BACnetClient:
             return None
         except asyncio.CancelledError:
             raise
-        except ErrorRejectAbortNack:
+        except ErrorRejectAbortNack as err:
             # BACnet error response (e.g. property does not exist on device)
-            return None
+            return missing if _is_unknown_property(err) else None
         except Exception:  # noqa: BLE001
             return None
 
@@ -2736,26 +2747,27 @@ class BACnetClient:
     ) -> type | None:
         """BACnet type of a schedule's values; None if it only holds Nulls.
 
-        Raises ScheduleError when nothing could be read. The type would then
-        be guessed from the Python value, and 21 written as an Unsigned into
-        a schedule of Reals.
+        Raises ScheduleError when no type was found and part of the schedule
+        could not be read. The type would then be guessed from the Python
+        value, and 21 written as an Unsigned into a schedule of Reals. A
+        property the device does not have holds no values, so that is fine.
         """
-        default = await self._safe_read(addr, oid, "scheduleDefault")
+        default = await self._safe_read(addr, oid, "scheduleDefault", missing=Null(()))
         if value_class := _schedule_value_class(default):
             return value_class
-        weekly = await self._safe_read(addr, oid, "weeklySchedule")
+        weekly = await self._safe_read(addr, oid, "weeklySchedule", missing=[])
         if weekly is None:
             weekly = await self._read_days(addr, oid)
         if value_class := _schedule_value_class(
             *(tv.value for day in weekly or [] for tv in day.daySchedule or [])
         ):
             return value_class
-        exceptions = await self._safe_read(addr, oid, "exceptionSchedule")
+        exceptions = await self._safe_read(addr, oid, "exceptionSchedule", missing=[])
         if value_class := _schedule_value_class(
             *(tv.value for ev in exceptions or [] for tv in ev.listOfTimeValues or [])
         ):
             return value_class
-        if default is None and weekly is None and exceptions is None:
+        if default is None or weekly is None or exceptions is None:
             raise ScheduleError(
                 f"could not read the datatype of schedule {oid[1]}; nothing written"
             )

@@ -10,7 +10,7 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from bacpypes3.apdu import ErrorRejectAbortNack
+from bacpypes3.apdu import AbortPDU, Error, ErrorRejectAbortNack
 from bacpypes3.basetypes import (
     CalendarEntry,
     DailySchedule,
@@ -321,13 +321,53 @@ class TestWriteSchedule:
         written = app.props["weeklySchedule"][0].daySchedule[0].value.get_value()
         assert isinstance(written, Real)
 
-    def test_unreadable_datatype_is_not_guessed(self):
+    @staticmethod
+    def _only_nulls(app):
+        app.props["scheduleDefault"] = AnyAtomic(Null(()))
+        app.props["weeklySchedule"] = [_day() for _ in range(7)]
+        # the exception in _client() holds just a Null already
+
+    @staticmethod
+    def _failing(app, props, error):
+        real_read = app.read_property
+
+        async def read(addr, oid, prop, array_index=None):
+            if prop in props:
+                raise error
+            return await real_read(addr, oid, prop, array_index)
+
+        app.read_property = read
+
+    @pytest.mark.parametrize(
+        "unread",
+        [
+            ("scheduleDefault", "weeklySchedule", "exceptionSchedule"),
+            ("weeklySchedule", "exceptionSchedule"),
+            ("scheduleDefault",),
+            ("weeklySchedule",),
+            ("exceptionSchedule",),
+        ],
+    )
+    def test_unreadable_datatype_is_not_guessed(self, unread):
+        """A Null in what did answer says nothing about the datatype."""
         client, app = _client()
-        for prop in ("scheduleDefault", "weeklySchedule", "exceptionSchedule"):
-            del app.props[prop]
+        self._only_nulls(app)
+        self._failing(app, unread, AbortPDU(reason="no-response"))
         with pytest.raises(ScheduleError, match="could not read the datatype"):
             asyncio.run(client.write_schedule(ADDR, 1, {"schedule_default": 21}))
         assert app.writes == []
+
+    @pytest.mark.parametrize("absent", [(), ("exceptionSchedule",)])
+    def test_datatype_is_guessed_when_there_are_only_nulls(self, absent):
+        """A device need not have an exceptionSchedule at all."""
+        client, app = _client()
+        self._only_nulls(app)
+        unknown = Error(
+            service_choice=12, errorClass="property", errorCode="unknown-property"
+        )
+        self._failing(app, absent, unknown)
+        asyncio.run(client.write_schedule(ADDR, 1, {"schedule_default": 21}))
+        assert isinstance(app.props["scheduleDefault"].get_value(), Unsigned)
 
     def test_unanswered_readback_is_not_reported_as_a_difference(self):
         client, app = _client()
