@@ -37,21 +37,18 @@ def bacnet_device_info(entry: ConfigEntry) -> DeviceInfo:
     fw_version = entry.data.get("firmware_version", "")
     sw_version = entry.data.get("software_version", "")
 
-    device_info = DeviceInfo(
+    # BACnet firmwareRevision (Property 44) is the device firmware version,
+    # applicationSoftwareVersion (Property 12) the app layer version. HA's
+    # sw_version field takes both; there is no BACnet property for hardware
+    # revision so hw_version is left unset.
+    versions = " / ".join(v for v in (fw_version, sw_version) if v)
+    return DeviceInfo(
         identifiers={(DOMAIN, str(device_id))},
         name=entry.data.get("device_name", "BACnet Device"),
         manufacturer=entry.data.get("vendor_name", "BACnet"),
         model=model_name or f"BACnet Device {device_id}",
+        sw_version=versions or None,
     )
-    # BACnet firmwareRevision (Property 44) is the device firmware version.
-    # applicationSoftwareVersion (Property 12) is the app layer version.
-    # HA's sw_version field is the right place for firmware; there is no
-    # BACnet property for hardware revision so hw_version is left unset.
-    if fw_version and sw_version:
-        device_info["sw_version"] = f"{fw_version} / {sw_version}"
-    elif fw_version or sw_version:
-        device_info["sw_version"] = fw_version or sw_version
-    return device_info
 
 
 async def async_write_object_value(
