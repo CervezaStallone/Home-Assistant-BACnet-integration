@@ -85,6 +85,7 @@ Search and filter this list on [brdc.nl](https://www.brdc.nl/en/home-assistant-b
 | OJ Electronics A/S | OJ-Air2 | 1.2 |
 | Oventrop | X80 | 1.4.2 |
 | Philips Dynalite | PDDEG-S | 1.46.23156 |
+| Philips Lighting Signify | LCN1850 | 0.8.6 |
 | Reliable Controls Corporation | MACH-ProSys | 8.31.501,1001,07 |
 | Reliable Controls Corporation | MACH-ProWebCom | 7.80<br>8.31.4 |
 | Reliable Controls Corporation | MACH-ProWebSys | 8.3001,10 |

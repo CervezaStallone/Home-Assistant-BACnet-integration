@@ -1200,6 +1200,19 @@
     "source": "telemetry"
   },
   {
+    "vendor": "Philips Lighting (Signify)",
+    "model": "LCN1850",
+    "firmware": "0.8.6",
+    "version": "1.0.58",
+    "connection": "Same subnet",
+    "works": [
+      "Reading values"
+    ],
+    "notes": "",
+    "issue": null,
+    "source": "telemetry"
+  },
+  {
     "vendor": "Reliable Controls Corporation",
     "model": "MACH-ProSys",
     "firmware": "8.31.5|01,10|01,07|",
