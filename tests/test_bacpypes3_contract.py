@@ -659,3 +659,65 @@ def test_write_property_returns_a_marker_string_without_sending_anything():
     assert raw == "-no property type-"
     assert raw_type is str
     assert ok is False, "a write that never left the host must not report success"
+
+
+def test_trend_log_is_read_by_sequence_number_from_a_real_log_buffer():
+    """The client builds ReadRange itself to keep firstSequenceNumber."""
+    import datetime
+
+    from bacpypes3.basetypes import DateTime, LogRecord, LogRecordLogDatum
+    from bacpypes3.local.trendlog import TrendLogObject
+    from bacpypes3.primitivedata import Date, Time
+
+    day = datetime.date(2026, 10, 19)
+
+    async def run():
+        async with _device_and_client() as (device, _point, client, address):
+            log = TrendLogObject(
+                objectIdentifier=("trend-log", 1),
+                objectName="TL1",
+                enable=False,
+                statusFlags=[False] * 4,
+                eventState="normal",
+            )
+            device.add_object(log)
+            # one APDU per answer, so the read has to go on asking
+            device.device_object.segmentationSupported = "noSegmentation"
+            for i in range(600):
+                record = LogRecord(
+                    timestamp=DateTime(
+                        date=Date(day), time=Time((i // 60, i % 60, 0, 0))
+                    ),
+                    logDatum=LogRecordLogDatum(realValue=float(i)),
+                )
+                log._log_buffer.append(record)
+            log.recordCount = 600
+            log.totalRecordCount = 1000  # the oldest is number 401
+
+            asked = []
+            real_request = client._app.request
+
+            def request(apdu):
+                if spec := getattr(apdu, "range", None):
+                    asked.append(spec._choice)
+                return real_request(apdu)
+
+            client._app.request = request
+
+            async def values(start):
+                records = await client.read_trend_log(
+                    address, 1, start=start, count=500
+                )
+                return [r["value"] for r in records]
+
+            assert await values(None) == [float(i) for i in range(100, 600)]
+            assert set(asked) == {"bySequenceNumber"}
+            assert len(asked) > 1  # it did not fit in one answer
+
+            asked.clear()
+            start = datetime.datetime(2026, 10, 19, 1, 0)
+            assert await values(start) == [float(i) for i in range(60, 560)]
+            assert asked[0] == "byTime"
+            assert set(asked[1:]) == {"bySequenceNumber"}
+
+    asyncio.run(run())

@@ -31,6 +31,8 @@ from bacpypes3.apdu import (
     ErrorPDU,
     ErrorRejectAbortNack,
     GetEventInformationRequest,
+    ReadRangeACK,
+    ReadRangeRequest,
     RejectPDU,
     SubscribeCOVPropertyRequest,
     SubscribeCOVRequest,
@@ -44,6 +46,10 @@ from bacpypes3.basetypes import (
     DateTimePattern,
     ErrorType,
     PropertyIdentifier,
+    Range,
+    RangeByPosition,
+    RangeBySequenceNumber,
+    RangeByTime,
     SpecialEvent,
     SpecialEventPeriod,
     TimeValue,
@@ -592,6 +598,11 @@ def _log_reference(value: DateTime) -> tuple[str, str] | None:
     # Without hundredths: on from the next second.
     clock = f"{hour:02d}:{minute:02d}:{second:02d}.{min(hundredth, 99):02d}"
     return _format_date(value.date), clock
+
+
+def _log_sequence(number: int, offset: int) -> int:
+    """Log records are numbered from 1 to 2^32 - 1, then from 1 again."""
+    return (number - 1 + offset) % 0xFFFFFFFF + 1
 
 
 def _format_datetime(value: DateTime | DateTimePattern) -> str:
@@ -2115,36 +2126,95 @@ class BACnetClient:
         if start is not None:
             result = await self._read_log_from(addr, oid, start, count)
         else:
-            total = await self.read_any_property(
-                device_address, 20, instance, "recordCount"
-            )
-            result = await self._read_last_log_records(
-                addr, oid, int(total or 0), count
-            )
+
+            async def held() -> int:
+                value = await self.read_any_property(
+                    device_address, 20, instance, "recordCount"
+                )
+                return int(value or 0)
+
+            result = await self._read_last_log_records(addr, oid, held, count)
         records = [r for r in map(_trend_record, result) if r is not None]
         return sorted(records, key=lambda r: r["time"])
 
     async def _read_last_log_records(
-        self, addr: Address, oid: ObjectIdentifier, total: int, count: int
+        self,
+        addr: Address,
+        oid: ObjectIdentifier,
+        held: Callable[[], Awaitable[int]],
+        count: int,
     ) -> list[Any]:
-        """The last *count* of the *total* records in a log buffer.
+        """The last *count* records of a log buffer that holds *held()*.
 
-        Counts up from the first one wanted: with a negative count it is not
-        clear which end of the range a device leaves out when it doesn't fit.
+        By sequence number: a full buffer moves on while it is read, so
+        positions shift and records would be skipped. The newest record's
+        number is the total record count.
         """
-        count = min(count, total)
-        first = total - count + 1
-        records: list[Any] = []
-        while len(records) < count:
-            batch = await self._read_log_range(
+        # A second try: asking for the whole buffer, its oldest record can be
+        # gone before the request arrives.
+        for _attempt in range(2):
+            wanted = min(count, await held())
+            if not wanted:
+                return []
+            newest = await self._safe_read(addr, oid, "totalRecordCount")
+            if not newest:
+                break
+            first = _log_sequence(int(newest), 1 - wanted)
+            records, unanswered = await self._read_log_by_sequence(
+                addr, oid, first, wanted
+            )
+            if len(records) == wanted:
+                return records
+            if unanswered:
+                break  # asking again only means waiting again
+
+        # A device without (working) sequence numbers: by position. Counts up
+        # from the first one wanted: with a negative count it is not clear
+        # which end of the range a device leaves out when it doesn't fit.
+        total = await held()
+        wanted = min(count, total)
+        first = total - wanted + 1
+        records = []
+        while len(records) < wanted:
+            batch, _ = await self._read_log_range(
                 addr,
                 oid,
-                ("p", first + len(records), None, None, count - len(records)),
+                ("p", first + len(records), None, None, wanted - len(records)),
             )
             if not batch:
                 break
             records.extend(batch)
         return records
+
+    async def _read_log_by_sequence(
+        self, addr: Address, oid: ObjectIdentifier, first: int, count: int
+    ) -> tuple[list[Any], bool]:
+        """Up to *count* records from sequence number *first* on.
+
+        Returns fewer when the device can't go on this way: the caller then
+        asks another way. The flag says the device did not answer at all.
+        That is an error once it has answered by sequence number; before,
+        it may be a device that can't handle such a request.
+        """
+        records: list[Any] = []
+        unanswered = False
+        while len(records) < count:
+            number = _log_sequence(first, len(records))
+            try:
+                batch, got = await self._read_log_range(
+                    addr, oid, ("s", number, None, None, count - len(records))
+                )
+            except BACnetPropertyError as err:
+                unanswered = not isinstance(err.__cause__, (ErrorPDU, RejectPDU))
+                if records and unanswered:
+                    raise
+                _LOGGER.debug("No records by sequence number in %s: %s", oid, err)
+                break
+            # Without the number asked for there is no telling what this is
+            if not batch or got != number:
+                break
+            records.extend(batch)
+        return records, unanswered
 
     async def _read_log_from(
         self,
@@ -2162,44 +2232,61 @@ class BACnetClient:
             before.strftime("%Y-%m-%d"),
             f"{before:%H:%M:%S}.{before.microsecond // 10000:02d}",
         )
-        records: list[Any] = []
-        while len(records) < count:
+        records, first = await self._read_log_range(
+            addr, oid, ("t", None, *reference, count)
+        )
+        if not records:
+            return []
+        # Go on by sequence number: a clock that went back can't hide records.
+        if first is not None and len(records) < count:
+            more, _ = await self._read_log_by_sequence(
+                addr,
+                oid,
+                _log_sequence(first, len(records)),
+                count - len(records),
+            )
+            records += more
+
+        # What is left, or everything after the first answer of a device
+        # without sequence numbers, is asked for by time.
+        while len(records) < count and _log_reference(records[-1].timestamp):
+            # The newest, not the last: they differ when the clock went back.
+            # What was logged again before it cannot be asked for by time.
+            reference = max(
+                filter(None, (_log_reference(r.timestamp) for r in records))
+            )
             try:
-                batch = await self._read_log_range(
+                batch, _ = await self._read_log_range(
                     addr, oid, ("t", None, *reference, count - len(records))
                 )
             except BACnetPropertyError as err:
                 # Some devices answer "nothing newer" with an error. Anything
                 # else is different: records may be missing then. BACpypes3
                 # reports a silent device as an abort, not as a timeout.
-                if not records or not isinstance(err.__cause__, (ErrorPDU, RejectPDU)):
+                if not isinstance(err.__cause__, (ErrorPDU, RejectPDU)):
                     raise
                 _LOGGER.debug("No more records in %s: %s", oid, err)
                 break
             if not batch:
                 break
-            times = [_log_reference(record.timestamp) for record in batch]
-            if times[-1] is None:
-                records.extend(batch)
-                break  # wildcard timestamp: nothing to continue from
-            # The newest, not the last: they differ when the device clock went
-            # back. What it logged again before that time and did not fit in
-            # this answer cannot be asked for by time.
-            following = max(filter(None, times))
-            if records and following <= reference:
+            times = filter(None, (_log_reference(r.timestamp) for r in batch))
+            newest = max(times, default=None)
+            if newest is not None and newest <= reference:
                 break  # a device repeating its answer
             records.extend(batch)
-            reference = following
         return records
 
     async def _read_log_range(
         self, addr: Address, oid: ObjectIdentifier, range_params: tuple
-    ) -> list[Any]:
-        """One ReadRange of a log buffer; BACnetPropertyError if it fails."""
+    ) -> tuple[list[Any], int | None]:
+        """One ReadRange of a log buffer: the records and the sequence number
+        of the first one (None by position, or if the device leaves it out).
+
+        BACnetPropertyError if it fails.
+        """
         try:
-            result = await asyncio.wait_for(
-                self._app.read_range(addr, oid, "logBuffer", range_params=range_params),
-                30,
+            result, first = await asyncio.wait_for(
+                self._request_log_range(addr, oid, range_params), 30
             )
         except TimeoutError as exc:
             raise BACnetPropertyError("no answer from the device") from exc
@@ -2213,7 +2300,46 @@ class BACnetClient:
             )
         if not isinstance(result, list):
             raise BACnetPropertyError(f"unexpected answer: {result!r}")
-        return result
+        return result, first
+
+    async def _request_log_range(
+        self, addr: Address, oid: ObjectIdentifier, range_params: tuple
+    ) -> tuple[Any, int | None]:
+        """BACpypes3's read_range(), keeping the first sequence number it drops."""
+        kind, number, day, clock, count = range_params
+        if kind == "p":
+            spec = Range(byPosition=RangeByPosition(referenceIndex=number, count=count))
+        elif kind == "s":
+            spec = Range(
+                bySequenceNumber=RangeBySequenceNumber(
+                    referenceSequenceNumber=number, count=count
+                )
+            )
+        else:
+            when = DateTime(date=Date(day), time=Time(clock))
+            spec = Range(byTime=RangeByTime(referenceTime=when, count=count))
+        request = ReadRangeRequest(
+            objectIdentifier=oid,
+            propertyIdentifier="logBuffer",
+            range=spec,
+            destination=addr,
+        )
+        response = await self._app.request(request)
+        if not isinstance(response, ReadRangeACK):
+            return response, None
+
+        info = await self._app.device_info_cache.get_device_info(addr)
+        vendor = get_vendor_info(info.vendor_identifier if info else 0)
+        object_class = vendor.get_object_class(response.objectIdentifier[0])
+        if not object_class:
+            return "-no object class-", None
+        property_type = object_class.get_property_type(response.propertyIdentifier)
+        if not property_type:
+            return "-no property type-", None
+        return (
+            response.itemData.cast_out(property_type),
+            response.firstSequenceNumber,
+        )
 
     async def get_event_information(
         self, device_address: str
