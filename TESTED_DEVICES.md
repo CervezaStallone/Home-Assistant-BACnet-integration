@@ -85,6 +85,7 @@ Search and filter this list on [brdc.nl](https://www.brdc.nl/en/home-assistant-b
 | OJ Electronics A/S | OJ-Air2 | 1.2 |
 | Oventrop | X80 | 1.4.2 |
 | Philips Dynalite | PDDEG-S | 1.46.23156 |
+| Philips Lighting Signify | LCN1850 | 0.8.6 |
 | Reliable Controls Corporation | MACH-ProSys | 8.31.501,1001,07 |
 | Reliable Controls Corporation | MACH-ProWebCom | 7.80<br>8.31.4 |
 | Reliable Controls Corporation | MACH-ProWebSys | 8.3001,10 |
@@ -132,8 +133,10 @@ Search and filter this list on [brdc.nl](https://www.brdc.nl/en/home-assistant-b
 | Trend Control Systems Ltd | IQ3xcite | IQ3xcite96 Iss3.07 Apr 25 2014 |
 | Trend Control Systems Ltd | IQ422 | IQ422-0 Iss4.37 Oct 24 2025<br>IQ422-12 Iss4.38 Dec 12 2025 |
 | Trend Control Systems Ltd | IQ4E | IQ4E16 Iss4.36 Oct 18 2024<br>IQ4E96 Iss3.45 Aug 29 2017<br>IQ4E96 Iss4.34 Jul 21 2022<br>IQ4E96 Iss4.36 Oct 18 2024<br>IQ4E96 Iss4.39 Sep 1 2026 |
+| Trend Control Systems Ltd | IQ500 | IQ5 Iss2.33 Nov 18 2026 |
 | Tridium | Niagara JACE | N/A |
 | Tridium | Niagara4 Station | 4.12.0.156<br>4.15.1.16<br>4.15.3.28 |
+| WAGO | 750-831/000-002 | 01.01.0107 |
 | Xiamen Milesight IoT Co., Ltd. | UG56-868M | 56.0.0.7 |
 | Xiamen Milesight IoT Co., Ltd. | UG65-868M-EA | 60.0.0.49-r2 |
 <!-- tested-devices:end -->
