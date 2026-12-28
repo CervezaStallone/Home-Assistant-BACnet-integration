@@ -207,7 +207,7 @@ Debug logging, the diagnostics download, advanced tuning and fixes for common pr
 
 The integration can send usage statistics. It is opt-in: **Share usage statistics** on the last setup page is unticked by default, and nothing is sent unless you tick it there or later in a device's options. Please do: the reports are how the tested devices list grows. Installations from before 1.0.51 are asked once, in **Settings → Repairs**: tick to share for all devices, leave it unticked to keep it off. That question never comes back.
 
-While at least one device has it ticked, Home Assistant sends one report every 6 hours (the first about 10 minutes after start) to a server I run, on servers in the EU. The full [privacy policy](PRIVACY.md) (English and Nederlands) explains what is collected, why, how long it is kept and how to have it deleted; the privacy statement on [brdc.nl](https://www.brdc.nl/en/privacy/), linked under the checkbox, summarises it. Only ticked devices are included, and only once they have answered a poll.
+While at least one device has it ticked, Home Assistant sends one report every 6 hours (the first about 10 minutes after start) to a server I run, on servers in the EU. The full [privacy policy](PRIVACY.md) (English, Nederlands, Français and Deutsch) explains what is collected, why, how long it is kept and how to have it deleted; the privacy statement on [brdc.nl](https://www.brdc.nl/en/privacy/), linked under the checkbox, summarises it. Only ticked devices are included, and only once they have answered a poll.
 
 What a report contains — everything, nothing else:
 

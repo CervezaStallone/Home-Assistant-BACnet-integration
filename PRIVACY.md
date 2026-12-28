@@ -1,6 +1,6 @@
 # Privacy policy — BACnet IP integration for Home Assistant
 
-**[English](#english)** · **[Nederlands](#nederlands)**
+**[English](#english)** · **[Nederlands](#nederlands)** · **[Français](#français)** · **[Deutsch](#deutsch)**
 
 Last updated: 2 November 2026. Applies to the opt-in usage statistics, available from version 1.0.51.
 
@@ -139,3 +139,139 @@ Op servers in de EU, beheerd door een hostingpartij die de gegevens in mijn opdr
 ### Wijzigingen
 
 Wijzigingen in deze verklaring gebeuren in dit bestand en zijn zichtbaar in de geschiedenis op GitHub. Nieuwe soorten gegevens worden pas verzameld nadat deze verklaring is bijgewerkt.
+
+---
+
+## Français
+
+### En bref
+
+L'intégration n'envoie des données que tant que l'option **Share usage statistics** est cochée. Elle est décochée par défaut : vous pouvez la cocher à l'ajout d'un appareil, ou plus tard dans les options de l'appareil, et la décocher à tout moment. Les installations antérieures à la version 1.0.51 reçoivent la question une seule fois, dans les Réparations. Quand elle est activée, Home Assistant envoie toutes les 6 heures un petit rapport sur vos appareils BACnet : fabricant, modèle, micrologiciel et quelques nombres. Jamais d'adresses, de noms ni de valeurs. Les rapports aident à décider quels appareils tester et prendre en charge.
+
+### Responsable du traitement
+
+Je développe cette intégration sous le nom BRDC ([brdc.nl](https://brdc.nl)), qui est le responsable du traitement. Questions et demandes : [support-ha-bacnet@brianrodriguez.nl](mailto:support-ha-bacnet@brianrodriguez.nl).
+
+### Ce qui est envoyé
+
+Tant qu'au moins un appareil a l'option cochée, un rapport part toutes les 6 heures vers `ha-bacnet.telemetry.brdc.nl`. Seuls les appareils cochés sont inclus, et seulement après avoir répondu à une interrogation.
+
+| Champ | Exemple | Signification |
+|---|---|---|
+| `schema` | `1` | Version du format de rapport |
+| `install_id` | `3f2b…` | Un identifiant aléatoire créé une seule fois par l'intégration. Il n'est dérivé ni de votre Home Assistant ni de votre réseau |
+| `integration_version` | `1.0.51` | Version de cette intégration |
+| `ha_version` | `2026.10.1` | Version de Home Assistant |
+| `vendor` | `Siemens` | Le `vendorName` de l'appareil |
+| `model` | `PXC200-E.D` | Le `modelName` de l'appareil |
+| `firmware` | `V6.00.338` | Le `firmwareRevision` de l'appareil |
+| `connection` | `direct` | `direct`, ou `foreign_device` en cas de connexion par un BBMD |
+| `cov` | `true` | Si au moins un abonnement COV fonctionne |
+| `rpm` | `true` | Si l'appareil accepte ReadPropertyMultiple |
+| `objects` | `{"0": 12, "2": 40}` | Nombre d'objets importés par type d'objet BACnet |
+
+**Jamais envoyé :** adresses IP ou BACnet, numéros d'instance d'appareil, noms d'objets ou d'appareils, descriptions, valeurs, ni quoi que ce soit d'autre sur votre installation Home Assistant.
+
+### Ce que le serveur ajoute
+
+- Le **pays** d'où venait votre rapport (un code à deux lettres). Il est recherché dans une base de données locale sur mon propre serveur ; aucun tiers n'est contacté.
+- La **date** d'arrivée du rapport (sans l'heure), et les dates auxquelles une installation et un modèle d'appareil ont été vus pour la première et la dernière fois.
+- Un **marqueur** indiquant que votre installation est actuellement active, utilisé uniquement pour compter les installations actives à un instant donné. Il est conservé de façon sécurisée, séparément de votre identifiant d'installation, ne contient aucun historique et est supprimé automatiquement dans les 8 heures suivant votre dernier rapport (26 heures pour les versions qui envoient un rapport par jour).
+
+### Votre adresse IP
+
+Votre adresse IP n'est utilisée que pendant la réception de votre rapport : pour rechercher votre pays (dans une base de données locale, sans tiers) et pour la limitation du débit. Elle n'est jamais enregistrée. La limitation du débit utilise une empreinte à clé de votre adresse IP, et non l'adresse elle-même, supprimée automatiquement dans l'heure. Le serveur web de cette adresse ne tient pas de journaux d'accès.
+
+### Pourquoi, et sur quelle base
+
+Pour savoir quels appareils et types d'objets BACnet sont utilisés, afin que les tests et l'assistance portent sur ce qui compte. La seule chose qui devient publique est le fabricant, le modèle et le micrologiciel d'un appareil dans la liste des [appareils testés](README.md#tested-devices), après vérification de ma part. La base légale est mon intérêt légitime à savoir quels appareils prendre en charge (RGPD art. 6, paragraphe 1, point f) : les données sont minimales, ne contiennent ni noms, ni adresses, ni valeurs, et vous pouvez vous y opposer à tout moment en décochant l'option.
+
+### Pseudonyme, pas anonyme
+
+Je ne peux pas voir qui vous êtes. Mais l'identifiant d'installation reste le même, de sorte qu'un rapport pourrait en théorie être relié à un site, par exemple par une combinaison rare d'appareil et de pays. C'est pourquoi je traite les rapports comme des données personnelles.
+
+### Durée de conservation
+
+Les rapports sont conservés sans limite de durée, pour suivre la prise en charge des appareils dans le temps.
+
+### Où
+
+Sur des serveurs situés dans l'UE, gérés par un hébergeur qui traite les données pour mon compte. Aucun autre tiers ne les reçoit.
+
+### Arrêt, accès et suppression
+
+- **Arrêter :** décochez l'option dans les options de chaque appareil (**Paramètres → Appareils et services → BACnet IP → Configurer**). Plus aucun rapport n'est envoyé.
+- **Accès ou suppression :** je ne sais pas quel identifiant d'installation est le vôtre, je ne peux donc pas retrouver vos données par moi-même. Envoyez-moi votre identifiant d'installation et je vous enverrai les rapports enregistrés ou les supprimerai tous. La suppression efface tout ce qui est enregistré sous cet identifiant, et c'est à partir de cela que mes statistiques sont établies. Un fabricant, un modèle et un micrologiciel déjà présents dans la liste publique des [appareils testés](README.md#tested-devices) y restent, de même que la liste des modèles connus sur le serveur (date à laquelle un modèle a été vu pour la première et la dernière fois) : aucune des deux ne contient votre identifiant d'installation. Vous trouverez l'identifiant dans votre dossier de configuration Home Assistant, dans le fichier `.storage/bacnet.telemetry`, sous `install_id`. Ne le publiez pas dans un ticket GitHub public. Le marqueur d'activité ne fait pas partie d'une suppression ; il expire de lui-même.
+- **Réclamations :** vous pouvez vous adresser à l'autorité de protection des données de votre pays. Aux Pays-Bas, il s'agit de l'Autoriteit Persoonsgegevens.
+
+### Modifications
+
+Les modifications de cette politique sont apportées dans ce fichier et sont visibles dans son historique sur GitHub. De nouvelles catégories de données ne sont collectées qu'après la mise à jour de cette politique.
+
+---
+
+## Deutsch
+
+### Kurz gefasst
+
+Die Integration sendet nur Daten, solange **Share usage statistics** angehakt ist. Standardmäßig ist es nicht angehakt: Sie können es beim Hinzufügen eines Geräts oder später in den Optionen des Geräts anhaken und jederzeit wieder abwählen. Installationen aus der Zeit vor 1.0.51 werden einmal gefragt, unter Reparaturen. Ist es eingeschaltet, sendet Home Assistant alle 6 Stunden einen kleinen Bericht über Ihre BACnet-Geräte: Hersteller, Modell, Firmware und einige Anzahlen. Niemals Adressen, Namen oder Werte. Die Berichte helfen zu entscheiden, welche Geräte getestet und unterstützt werden.
+
+### Verantwortlicher
+
+Ich entwickle diese Integration als BRDC ([brdc.nl](https://brdc.nl)); BRDC ist der Verantwortliche. Fragen und Anfragen: [support-ha-bacnet@brianrodriguez.nl](mailto:support-ha-bacnet@brianrodriguez.nl).
+
+### Was gesendet wird
+
+Solange bei mindestens einem Gerät die Option angehakt ist, geht alle 6 Stunden ein Bericht an `ha-bacnet.telemetry.brdc.nl`. Nur angehakte Geräte sind enthalten, und erst nachdem sie auf eine Abfrage geantwortet haben.
+
+| Feld | Beispiel | Bedeutung |
+|---|---|---|
+| `schema` | `1` | Version des Berichtsformats |
+| `install_id` | `3f2b…` | Eine zufällige ID, die die Integration einmal erzeugt. Nicht aus Ihrem Home Assistant oder Ihrem Netzwerk abgeleitet |
+| `integration_version` | `1.0.51` | Version dieser Integration |
+| `ha_version` | `2026.10.1` | Version von Home Assistant |
+| `vendor` | `Siemens` | Der `vendorName` des Geräts |
+| `model` | `PXC200-E.D` | Der `modelName` des Geräts |
+| `firmware` | `V6.00.338` | Die `firmwareRevision` des Geräts |
+| `connection` | `direct` | `direct`, oder `foreign_device` bei Verbindung über ein BBMD |
+| `cov` | `true` | Ob mindestens ein COV-Abonnement funktioniert |
+| `rpm` | `true` | Ob das Gerät ReadPropertyMultiple akzeptiert |
+| `objects` | `{"0": 12, "2": 40}` | Anzahl importierter Objekte je BACnet-Objekttyp |
+
+**Niemals gesendet:** IP- oder BACnet-Adressen, Geräteinstanznummern, Objekt- oder Gerätenamen, Beschreibungen, Werte oder sonst etwas über Ihre Home-Assistant-Installation.
+
+### Was der Server ergänzt
+
+- Das **Land**, aus dem Ihr Bericht kam (ein zweistelliger Code). Es wird in einer lokalen Datenbank auf meinem eigenen Server nachgeschlagen; kein Dritter wird kontaktiert.
+- Das **Datum**, an dem der Bericht eintraf (ohne Uhrzeit), sowie die Daten, an denen eine Installation und ein Gerätemodell zuerst und zuletzt gesehen wurden.
+- Eine **Markierung**, dass Ihre Installation derzeit aktiv ist, nur um zu zählen, wie viele Installationen gerade aktiv sind. Sie wird sicher und getrennt von Ihrer Installations-ID gespeichert, enthält keinen Zeitverlauf und wird innerhalb von 8 Stunden nach Ihrem letzten Bericht automatisch gelöscht (26 Stunden bei Versionen, die einmal täglich berichten).
+
+### Ihre IP-Adresse
+
+Ihre IP-Adresse wird nur während des Empfangs Ihres Berichts verwendet: um Ihr Land nachzuschlagen (in einer lokalen Datenbank, ohne Dritte) und zur Ratenbegrenzung. Sie wird nie gespeichert. Die Ratenbegrenzung nutzt einen schlüsselbasierten Hash Ihrer IP-Adresse, nicht die Adresse selbst; er wird innerhalb einer Stunde automatisch gelöscht. Der Webserver für diese Adresse führt keine Zugriffsprotokolle.
+
+### Zweck und Rechtsgrundlage
+
+Um zu erfahren, welche BACnet-Geräte und Objekttypen im Einsatz sind, damit Tests und Unterstützung dort ansetzen, wo es zählt. Öffentlich werden ausschließlich Hersteller, Modell und Firmware eines Geräts in der Liste der [getesteten Geräte](README.md#tested-devices), nachdem ich sie geprüft habe. Rechtsgrundlage ist mein berechtigtes Interesse zu wissen, welche Geräte ich unterstützen soll (Art. 6 Abs. 1 lit. f DSGVO): Die Daten sind minimal, enthalten keine Namen, Adressen oder Werte, und Sie können jederzeit widersprechen, indem Sie die Option abwählen.
+
+### Pseudonym, nicht anonym
+
+Ich kann nicht sehen, wer Sie sind. Die Installations-ID bleibt aber gleich, sodass ein Bericht theoretisch mit einem Standort verknüpft werden könnte, etwa durch eine seltene Kombination aus Gerät und Land. Deshalb behandle ich die Berichte als personenbezogene Daten.
+
+### Speicherdauer
+
+Die Berichte werden unbefristet gespeichert, um die Geräteunterstützung über die Zeit zu verfolgen.
+
+### Speicherort
+
+Auf Servern in der EU, betrieben von einem Hosting-Anbieter, der die Daten in meinem Auftrag verarbeitet. Keine weiteren Empfänger.
+
+### Beenden, Auskunft und Löschung
+
+- **Beenden:** Wählen Sie die Option in den Optionen jedes Geräts ab (**Einstellungen → Geräte & Dienste → BACnet IP → Konfigurieren**). Es werden dann keine Berichte mehr gesendet.
+- **Auskunft oder Löschung:** Ich weiß nicht, welche Installations-ID Ihre ist, und kann Ihre Daten daher nicht selbst finden. Senden Sie mir Ihre Installations-ID, und ich schicke Ihnen die gespeicherten Berichte oder lösche sie alle. Die Löschung entfernt alles, was unter dieser ID gespeichert ist; daraus werden meine Statistiken erstellt. Hersteller, Modell und Firmware, die bereits in der öffentlichen Liste der [getesteten Geräte](README.md#tested-devices) stehen, bleiben dort, ebenso die Liste bekannter Modelle auf dem Server (wann ein Modell zuerst und zuletzt gesehen wurde): Keine von beiden enthält Ihre Installations-ID. Sie finden die ID in Ihrem Home-Assistant-Konfigurationsordner, in der Datei `.storage/bacnet.telemetry`, unter `install_id`. Veröffentlichen Sie sie nicht in einem öffentlichen GitHub-Issue. Die Aktiv-Markierung ist nicht Teil einer Löschung; sie läuft von selbst ab.
+- **Beschwerden:** Sie können sich an die Datenschutzaufsichtsbehörde in Ihrem Land wenden. In den Niederlanden ist das die Autoriteit Persoonsgegevens.
+
+### Änderungen
+
+Änderungen an dieser Erklärung erfolgen in dieser Datei und sind in ihrem Verlauf auf GitHub sichtbar. Neue Arten von Daten werden erst erhoben, nachdem diese Erklärung aktualisiert wurde.
