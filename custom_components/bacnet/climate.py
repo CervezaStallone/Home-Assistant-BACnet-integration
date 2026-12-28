@@ -35,6 +35,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 
 from .coordinator import BACnetCoordinator
 from .entity import BACnetEntity
+from .helpers import object_key
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -116,8 +117,15 @@ class BACnetClimate(BACnetEntity, ClimateEntity, RestoreEntity):
 
     @property
     def _temperature_source(self) -> str | None:
-        """obj_key of the object providing the room temperature, if configured."""
-        return self.coordinator.climate_temperature_sources.get(self._obj_key)
+        """obj_key of the object providing the room temperature, if configured.
+
+        The setting outlives the object (issue #30), so an object that is no
+        longer imported counts as not configured: it never gets a value.
+        """
+        source = self.coordinator.climate_temperature_sources.get(self._obj_key)
+        if any(object_key(obj) == source for obj in self.coordinator.objects):
+            return source
+        return None
 
     @staticmethod
     def _as_temperature(value: Any) -> float | None:

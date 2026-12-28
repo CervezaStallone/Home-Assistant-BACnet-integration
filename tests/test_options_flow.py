@@ -220,6 +220,17 @@ class TestClimateTemperatureSource:
         assert _field(_AV_SP, "temperature sensor") in form["fields"]
         assert _field(_AI, "temperature sensor") not in form["fields"]
 
+    def test_source_that_is_no_longer_imported_is_not_the_default(self, monkeypatch):
+        """The form only accepts imported objects, so the removed one as its
+        default made every save of this form fail."""
+        options = {**self._OPTIONS, CONF_CLIMATE_TEMPERATURE_SOURCES: {"2:4": "0:9"}}
+        flow = _flow([_AI, _AV_SP], options=options)
+        form = _run(
+            flow.async_step_domain_mapping({CONF_CUSTOMIZE_OBJECTS: ["2:4"]}),
+            monkeypatch,
+        )
+        assert form["fields"][_field(_AV_SP, "temperature sensor")] == ""
+
     def test_source_is_stored_and_cleared(self, monkeypatch):
         flow = _flow([_AI, _AV_SP], options=self._OPTIONS)
         _run(

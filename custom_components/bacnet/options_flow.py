@@ -448,12 +448,16 @@ class BACnetOptionsFlow(config_entries.OptionsFlow):
                     )
                 )
             if domain == "climate":
+                choices = {k: v for k, v in temperature_choices.items() if k != key}
+                # The stored object may no longer be imported; as a default it
+                # would fail vol.In and block saving the whole form.
+                source = sources.get(key, "")
                 fields[
                     vol.Optional(
                         self._field(obj, "temperature sensor"),
-                        default=sources.get(key, ""),
+                        default=source if source in choices else "",
                     )
-                ] = vol.In({k: v for k, v in temperature_choices.items() if k != key})
+                ] = vol.In(choices)
             # Also for a number, so it can become a sensor in the same save
             if domain in ("sensor", "number") and obj["object_type"] in (
                 _STATE_CLASS_TYPES
