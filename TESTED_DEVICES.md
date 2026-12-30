@@ -25,6 +25,7 @@ Search and filter this list on [brdc.nl](https://www.brdc.nl/en/home-assistant-b
 | Carel S.p.A. | pCOWeb | A1.4.2 - B1.2.1 |
 | Carlo Gavazzi Controls SPA | UWP30RSEXXX | Rev 1.1.2 |
 | Carlo Gavazzi Controls SPA | UWP40RSEXXXSE | Rev 1.3.0 |
+| Carrier Corporation | IAQ1-D-4 | 1.0.0 |
 | Condair Group AG | OMEGA PRO | v1.02.00 |
 | Condair Group AG | RS | v14.1.35.1 |
 | Control Solutions | Babel Buster BB2-7010-01 | 2.39.1 |
