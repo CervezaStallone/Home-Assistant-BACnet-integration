@@ -21,7 +21,7 @@ Search and filter this list on [brdc.nl](https://www.brdc.nl/en/home-assistant-b
 | BELIMO Automation AG | 22 FP Flow Meter | BTL:0001 B:0002 |
 | Bosch Building Automation GmbH | ems5.CP05E | ems5-BACnet 2.0 |
 | Calorex | Delta | 0 |
-| Carel S.p.A. | PCO1 | A2.1.2 - B2.1.2 |
+| Carel S.p.A. | PCO1 | A2.1.0 - B2.1.0<br>A2.1.2 - B2.1.2 |
 | Carel S.p.A. | pCOWeb | A1.4.2 - B1.2.1 |
 | Carlo Gavazzi Controls SPA | UWP30RSEXXX | Rev 1.1.2 |
 | Carlo Gavazzi Controls SPA | UWP40RSEXXXSE | Rev 1.3.0 |
