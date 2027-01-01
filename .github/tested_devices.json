@@ -248,6 +248,19 @@
     "source": "telemetry"
   },
   {
+    "vendor": "Carrier Corporation",
+    "model": "IAQ1-D-4",
+    "firmware": "1.0.0",
+    "version": "1.0.59",
+    "connection": "Same subnet",
+    "works": [
+      "Reading values"
+    ],
+    "notes": "",
+    "issue": null,
+    "source": "telemetry"
+  },
+  {
     "vendor": "Condair Group AG",
     "model": "OMEGA PRO",
     "firmware": "v1.02.00",
